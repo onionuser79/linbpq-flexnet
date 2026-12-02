@@ -64,7 +64,7 @@ SOURCES="$SOURCES FlexNetCode.c flexnet_l3.c"
 # libconfig we link (see build-deps.sh), which must win over the 1.4.9 copy
 # in Win32bits/.
 CFLAGS="-std=gnu17 -fpermissive -w -O0 -g -fcommon -include $WIN/winshim.h \
- -DWIN32 -DNDEBUG -D_CONSOLE -DLINBPQ -D_USE_32BIT_TIME_T -DNOMQTT \
+ -DWIN32 -DNDEBUG -D_CONSOLE -DLINBPQ -D_USE_32BIT_TIME_T -DPAHO_MQTT_STATIC \
  -DLIBCONFIG_STATIC -I$BUILD/deps/include -I. -IWin32bits ${EXTRA_CFLAGS:-}"
 
 echo ">> compile ($(echo "$SOURCES" | wc -w | tr -d ' ') files, $JOBS jobs)"
@@ -79,8 +79,9 @@ echo ">> link"
 DEPS="$BUILD/deps/lib"
 "$CC" -static -o LinBPQ.exe obj/*.o \
     "$DEPS/libconfig.a" "$DEPS/libminiupnpc.a" "$DEPS/libz.a" \
+    "$DEPS/libpaho-mqtt3a.a" "$DEPS/libjansson.a" \
     -lws2_32 -liphlpapi -ldbghelp -lsetupapi -lpsapi -lwinmm -lcomctl32 \
-    -lcomdlg32 -lgdi32 -lshlwapi -lhid
+    -lcomdlg32 -lgdi32 -lshlwapi -lhid -lrpcrt4 -lcrypt32 -ladvapi32
 "$STRIP" -o "$BUILD/LinBPQ.exe" LinBPQ.exe
 
 EXE="$BUILD/LinBPQ.exe"

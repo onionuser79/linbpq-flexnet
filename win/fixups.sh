@@ -48,3 +48,11 @@ fix CommonCode.c 's/^HANDLE OpenCOMPort\(char \* pPort,/HANDLE OpenCOMPort(VOID 
 # stdexcept.c, on a case-sensitive one Win32bits/StdExcept.c. Replace both.
 cp "$HERE/stdexcept.c" stdexcept.c
 cp "$HERE/stdexcept.c" Win32bits/StdExcept.c
+
+# MQTT (upstream's Windows projects build with NOMQTT): mqtt.c includes
+# jansson.h only off Windows, but MQTTMessageEvent() uses it everywhere.
+# jsonEncodeMessage()'s Windows branch also writes the decoded frame into the
+# JSON with sprintf, unescaped, so any quote or CR in a frame produces
+# invalid JSON; take the jansson branch the Linux build uses.
+fix mqtt.c 's/#ifndef WIN32\s*\n#include <jansson.h>\s*\n#endif/#include <jansson.h>/g'
+fix mqtt.c 's/#ifdef WIN32(\s*\n\s*msg_str = zalloc\(2048\);)/#if 0$1/g'
