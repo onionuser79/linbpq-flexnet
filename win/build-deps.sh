@@ -25,9 +25,18 @@ LIBCONFIG_SHA=545166d6cac037744381d1e9cc5a5405094e7bfad16a411699bcff40bbb31ee7
 MINIUPNPC=miniupnpc-2.2.6
 MINIUPNPC_URL=https://miniupnp.tuxfamily.org/files/$MINIUPNPC.tar.gz
 MINIUPNPC_SHA=37fcd91953508c3e62d6964bb8ffbc5d47f3e13481fa54e6214fcc68704c66f1
+# MQTT: paho 1.3.14 = the libpaho-mqtt3a the Linux build links on Debian 13.
+JANSSON=jansson-2.14
+JANSSON_URL=https://github.com/akheron/jansson/releases/download/v2.14/$JANSSON.tar.gz
+JANSSON_SHA=5798d010e41cf8d76b66236cfb2f2543c8d082181d16bc3085ab49538d4b9929
+PAHO=paho.mqtt.c-1.3.14
+PAHO_URL=https://github.com/eclipse-paho/paho.mqtt.c/archive/refs/tags/v1.3.14.tar.gz
+PAHO_SHA=7af7d906e60a696a80f1b7c2bd7d6eb164aaad908ff4c40c3332ac2006d07346
 
 if [ -f "$DEPS/lib/libz.a" ] && [ -f "$DEPS/lib/libconfig.a" ] \
-   && [ -f "$DEPS/lib/libminiupnpc.a" ] && [ -f "$DEPS/include/libconfig.h" ]; then
+   && [ -f "$DEPS/lib/libminiupnpc.a" ] && [ -f "$DEPS/include/libconfig.h" ] \
+   && [ -f "$DEPS/lib/libjansson.a" ] && [ -f "$DEPS/lib/libpaho-mqtt3a.a" ] \
+   && [ -f "$DEPS/include/MQTTAsync.h" ] && [ -f "$DEPS/include/jansson.h" ]; then
     exit 0
 fi
 
@@ -46,6 +55,8 @@ fetch() {
 fetch "$ZLIB" "$ZLIB_URL" "$ZLIB_SHA"
 fetch "$LIBCONFIG" "$LIBCONFIG_URL" "$LIBCONFIG_SHA"
 fetch "$MINIUPNPC" "$MINIUPNPC_URL" "$MINIUPNPC_SHA"
+fetch "$JANSSON" "$JANSSON_URL" "$JANSSON_SHA"
+fetch "$PAHO" "$PAHO_URL" "$PAHO_SHA"
 
 # zlib: upstream's bundled zconf.h is configured with ZLIB_WINAPI (stdcall
 # exports such as inflate@8), so the library must be too.
@@ -89,4 +100,49 @@ fetch "$MINIUPNPC" "$MINIUPNPC_URL" "$MINIUPNPC_SHA"
             -Iinclude -Isrc -c "src/$f.c" -o "src/$f.o"
     done
     "$AR" rcs "$DEPS/lib/libminiupnpc.a" src/*.o
+)
+
+# jansson: configure/cmake normally generate the two config headers. These
+# values are the ones its CMake run produces for mingw-w64.
+(
+    cd "$JANSSON/src"
+    sed -e 's/@json_inline@/inline/' -e 's/@json_have_long_long@/1/' \
+        -e 's/@json_have_localeconv@/1/' -e 's/@json_have_atomic_builtins@/1/' \
+        -e 's/@json_have_sync_builtins@/1/' jansson_config.h.in > jansson_config.h
+    {
+        for d in HAVE_FCNTL_H HAVE_UNISTD_H HAVE_SYS_STAT_H HAVE_SYS_TYPES_H \
+                 HAVE_STDINT_H HAVE_CLOSE HAVE_GETPID HAVE_OPEN HAVE_READ \
+                 HAVE_SYNC_BUILTINS HAVE_ATOMIC_BUILTINS HAVE_LOCALE_H \
+                 HAVE_SETLOCALE HAVE_INT32_T HAVE_UINT32_T HAVE_UINT16_T \
+                 HAVE_UINT8_T HAVE_SSIZE_T USE_WINDOWS_CRYPTOAPI; do
+            echo "#define $d 1"
+        done
+        echo "#define INITIAL_HASHTABLE_ORDER 3"
+    } > jansson_private_config.h
+    for f in dump error hashtable hashtable_seed load memory pack_unpack \
+             strbuffer strconv utf value version; do
+        "$CC" "${CFLAGS[@]}" -DHAVE_CONFIG_H -I. -c "$f.c"
+    done
+    "$AR" rcs "$DEPS/lib/libjansson.a" ./*.o
+    cp jansson.h jansson_config.h "$DEPS/include/"
+)
+
+# paho MQTT async client, plain TCP (no SSL). PAHO_MQTT_STATIC drops the
+# dllimport/dllexport decoration; LinBPQ must be compiled with it too.
+(
+    cd "$PAHO/src"
+    sed -e 's/@BUILD_TIMESTAMP@/static/' -e 's/@PROJECT_VERSION@/1.3.14/' \
+        -e 's/@PROJECT_VERSION_MAJOR@/1/' -e 's/@PROJECT_VERSION_MINOR@/3/' \
+        -e 's/@PROJECT_VERSION_PATCH@/14/' VersionInfo.h.in > VersionInfo.h
+    for f in MQTTAsync MQTTAsyncUtils MQTTPersistence MQTTPersistenceDefault \
+             MQTTPacket MQTTPacketOut MQTTProtocolClient MQTTProtocolOut \
+             MQTTProperties MQTTReasonCodes MQTTTime Clients Heap LinkedList \
+             Log Messages OsWrapper SocketBuffer Socket StackTrace Thread Tree \
+             utf-8 WebSocket Base64 SHA1 Proxy; do
+        "$CC" "${CFLAGS[@]}" -DPAHO_MQTT_STATIC -D_WIN32_WINNT=0x0601 \
+            -DWIN32_LEAN_AND_MEAN -I. -c "$f.c"
+    done
+    "$AR" rcs "$DEPS/lib/libpaho-mqtt3a.a" ./*.o
+    cp MQTTAsync.h MQTTClientPersistence.h MQTTExportDeclarations.h \
+       MQTTProperties.h MQTTReasonCodes.h MQTTSubscribeOpts.h "$DEPS/include/"
 )

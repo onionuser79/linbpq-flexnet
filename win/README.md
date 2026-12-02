@@ -69,13 +69,18 @@ Version 6.0.26.1 and FlexNet v2.8.2
 
 Upstream builds `LinBPQ.exe` with Microsoft Visual C++ from
 `MailNode.vcxproj`. This build compiles the same source files with the
-same definitions (`LINBPQ`, `NOMQTT`, `_USE_32BIT_TIME_T`), with three
-differences:
+same definitions (`LINBPQ`, `_USE_32BIT_TIME_T`), except that MQTT is
+built in (upstream defines `NOMQTT`), and with three further differences:
 
 - **No structured exception handling.** Visual C++ lets upstream catch a
   crash in some routines, log it and carry on; GCC has no equivalent. A
   fault there ends the process — as it does on Linux, where those
   handlers do not exist either.
+- **MQTT is available.** paho.mqtt.c 1.3.14 (async client, plain TCP)
+  and jansson 2.14 are built from source and linked statically
+  (`PAHO_MQTT_STATIC`); `MQTT=1` / `MQTT_HOST` / `MQTT_PORT` / `MQTT_USER` /
+  `MQTT_PASS` in `bpq32.cfg` work as on Linux. `mqtt.c` takes its Linux
+  (jansson) JSON path: the Windows branch formats frames without escaping.
 - **zlib, libconfig and miniupnpc are rebuilt** from source (1.3.1,
   1.7.3 and 2.2.6) because the Visual C++ libraries upstream ships do not
   link with mingw-w64. libconfig is compiled against its own 1.7 header,
@@ -91,7 +96,7 @@ differences:
 | File | Purpose |
 |---|---|
 | `build-win.sh` | Exports upstream, overlays the FlexNet files, compiles and links |
-| `build-deps.sh` | Downloads (checksum-verified) and builds the three libraries |
+| `build-deps.sh` | Downloads (checksum-verified) and builds the five libraries (zlib, libconfig, miniupnpc, jansson, paho MQTT) |
 | `fixups.sh` | Declaration fixes for GCC; each must match exactly once, so a changed upstream file stops the build with the name of the fix |
 | `winshim.h` | Included in every file: maps the exception-handling keywords and one name clash |
 | `stdexcept.c` | Replaces upstream's crash handler, which uses Visual C++ inline assembly |
@@ -101,4 +106,3 @@ differences:
 - The debug build writes its trace to `/tmp/flexnet_axudp.log`, which on
   Windows means `\tmp` on the current drive; create that directory to
   get the log.
-- MQTT is not available, as in upstream's `LinBPQ.exe`.
