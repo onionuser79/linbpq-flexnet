@@ -1,6 +1,6 @@
 # Roadmap
 
-**Current release: v2.11.7** (LinBPQ 6.0.26.1). What has shipped is in
+**Current release: v2.12.0** (LinBPQ 6.0.26.1). What has shipped is in
 [RELEASE_NOTES.md](RELEASE_NOTES.md).
 
 The node is a correct FlexNet participant and, when configured to, a
@@ -10,17 +10,6 @@ dedicated routers: seeing what the routing is doing, managing links
 without a restart, and settling the remaining interoperability
 questions. Features are taken from the (X)Net 1.38 manual where (X)Net
 documents them; section numbers below refer to that manual.
-
-## In test: v2.12 — routing reset and connect fallback
-
-`v2.12.0-rc1` is on the test node; see [RELEASE_NOTES.md](RELEASE_NOTES.md).
-All three items are in it and were verified live:
-
-| Item | Status |
-|---|---|
-| **FlexNet routing reset** (`FLRESET <call>`) | Done. Sends init, keepalive and the whole table at once: (X)Net and WAMPES were seen not to answer an init on a live link with one of their own, so the node does not wait for an answer (PROTOCOL_SPEC §5.3.8) |
-| **`C` over NET/ROM, then FlexNet** (`FLEXNETCFALLBACK`) | First step done: a failed NET/ROM connect is retried over FlexNet. Still open: choosing between the two by cost before connecting — NET/ROM quality and FlexNet link time are different units, so the comparison needs a defined conversion (see *Later*) |
-| **Recover a link left half-open by a SABM collision** | Done for links the node opens itself (`FLEXNETLINK=`). A neighbour that stays connected across *our* restart (we hold no link at all) is a different case, not covered |
 
 ## Next: v2.13 — links and table sizes without rebuilding or restarting
 
@@ -60,6 +49,15 @@ None of them blocks interoperation; the v2.11 capture session targets
 §14.6.
 
 ## Done
+
+### v2.12 — routing reset and connect fallback
+
+Shipped in v2.12.0; see [RELEASE_NOTES.md](RELEASE_NOTES.md):
+`FLRESET` (init, keepalive and the whole table at once — (X)Net and
+WAMPES were seen not to answer an init on a live link with one, PROTOCOL_SPEC
+§5.3.9), `FLEXNETCFALLBACK` (a failed NET/ROM `C` is retried over
+FlexNet; choosing by cost is under *Later*), and recovery from a SABM
+collision on links the node opens itself.
 
 ### v2.11.2 — replies on a user's FlexNet connect
 

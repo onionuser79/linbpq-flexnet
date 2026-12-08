@@ -7,6 +7,7 @@ command details are in [README.md](README.md); protocol details in
 
 | Version | Date | LinBPQ base | Highlights |
 |---|---|---|---|
+| [2.12.0](#v2120--2026-12-08) | 2026-12-08 | 6.0.26.1 | `FLRESET`, `C` falls back to FlexNet, SABM collision recovery |
 | [2.12.0-rc1](#v2120-rc1--2026-12-08) | 2026-12-08 | 6.0.26.1 | `FLRESET`, `C` falls back to FlexNet, SABM collision recovery (release candidate) |
 | [2.11.7](#v2117--2026-11-26) | 2026-11-26 | 6.0.26.1 | Monitor decodes FlexNet frames; undecoded PIDs no longer drop their payload |
 | [2.11.6](#v2116--2026-11-25) | 2026-11-25 | 6.0.26.1 | Monitor decodes IP datagrams in full |
@@ -45,6 +46,29 @@ command details are in [README.md](README.md); protocol details in
 | [2.1.x](#v21x--2026-05-16--2026-09-14) | 2026-05 → 09 | up to 6.0.25.40 | PC/Flexnet compatibility; upstream rebases |
 | [2.0.0](#v200--2026-05-15) | 2026-05-15 | 6.0.25.x | First general release |
 | [1.x](#v1x--2026-04-12--2026-05-15) | 2026-04 → 05 | 6.0.25.x | Development series |
+
+---
+
+## v2.12.0 — 2026-12-08
+
+**Routing reset on demand, `C` falls back to FlexNet, and a link left
+half-open by a SABM collision comes up.** Same content as
+[v2.12.0-rc1](#v2120-rc1--2026-12-08), which has the details; the
+release candidate ran on a test node beside an (X)Net and a WAMPES
+neighbour.
+
+- `FLRESET <call>[-ssid] [<port>]` (sysop): FlexNet routing reset on a
+  live link — init, keepalive and the node's whole table at once.
+- `FLEXNETCFALLBACK` (default `YES`): a plain `C <call>` that fails over
+  NET/ROM is connected again over FlexNet when FlexNet routes the call.
+- A neighbour's SABM that crosses the node's own on a link the node
+  opens (`FLEXNETLINK=`) is taken as the connection.
+
+**Upgrade:** drop-in. `L4Code.c` joins the overlaid files: copy it with
+the others.
+
+**Wire:** as rc1 — an init on an established link only when the sysop
+sends `FLRESET`, and the node's L2 answer to a crossing SABM.
 
 ---
 

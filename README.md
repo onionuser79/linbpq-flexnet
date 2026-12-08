@@ -1,4 +1,4 @@
-# linbpq-flexnet v2.12.0-rc1
+# linbpq-flexnet v2.12.0
 
 FlexNet routing for **LinBPQ**. A LinBPQ node gains a native FlexNet
 (CE/CF) protocol stack alongside its NET/ROM stack, so it can peer with
