@@ -1388,6 +1388,11 @@ VOID L4CONNECTFAILED(TRANSPORTENTRY * L4)
 	if (Partner == 0)
 		return;
 
+	// linbpq-flexnet v2.12 FLEXNETCFALLBACK: retry over FlexNet instead
+
+	if (FlexNet_NetromConnectFailed(L4, Partner))
+		return;
+
 	Msg = GetBuff();
 
 	if (Msg == 0)

@@ -50,7 +50,7 @@
  * FlexNetVersion below has external linkage so Cmd.c can refer to it
  * without including this file.
  */
-#define FLEXNET_VERSION_STR   "v2.11.7"
+#define FLEXNET_VERSION_STR   "v2.12.0-rc1"
 #define FLEXNET_VERSION_PROTO "linbpq-1.9"
 
 const char FlexNetVersion[] = FLEXNET_VERSION_STR;
@@ -656,6 +656,36 @@ BOOL g_flexnet_crossport_enabled = FALSE;
    link cannot be changed by this release. */
 BOOL g_flexnet_pcf_quiesce = TRUE;
 
+/* FLEXNETCFALLBACK — v2.12: a plain `C <call>` that went to NET/ROM and
+   timed out is tried again over FlexNet when FlexNet has a route to the
+   call. Default YES. In the v2.6.0 QA pass a call in both tables failed
+   after 90 s over a NET/ROM path whose CREQ nobody answered, while the
+   same call over FlexNet connected in 0.5 s. */
+BOOL g_flexnet_cfallback_enabled = TRUE;
+
+/* Should a failed NET/ROM connect be retried over FlexNet?
+ *
+ * @param enabled     FLEXNETCFALLBACK
+ * @param service     the session's NET/ROM-X service, -1 for a plain connect
+ * @param spy         the connect asked for the BBS callsign (`Z`)
+ * @param has_partner a user session is waiting for the result
+ * @param flex_port   FlexNet_FindRoute() for the call, > 0 when routed
+ * @return TRUE to retry over FlexNet
+ * @note A service connect names an application on a NET/ROM node, which
+ *       a FlexNet connect cannot address; a spy connect changes the
+ *       calling callsign, which the retry cannot reproduce.
+ */
+BOOL FlexNet_CFallbackWanted(BOOL enabled, int service, BOOL spy,
+                             BOOL has_partner, int flex_port)
+{
+    return enabled && service == -1 && !spy && has_partner && flex_port > 0;
+}
+
+BOOL FlexNet_CFallbackEnabled(void)
+{
+    return g_flexnet_cfallback_enabled;
+}
+
 /* FLEXNETLT3BYTE — accept a 3-byte "1n\r" as LINK_TIME. Default NO, so
    production cannot inherit it.
 
@@ -939,6 +969,98 @@ static time_t g_reap_bad_since[FLEXNET_MAX_SESSIONS];
    (flex_add_neighbour_entry). Parallel to FlexNetSessions[]. */
 static BOOL g_nbr_entered[FLEXNET_MAX_SESSIONS];
 
+/* v2.12 FLRESET — when the sysop's routing reset went out on a session,
+   0 = none pending. Parallel to FlexNetSessions[] like g_link_opts[]: the
+   session struct is defined twice. */
+static time_t g_reset_tx[FLEXNET_MAX_SESSIONS];
+
+/* The 2026-11-17 capture saw the answer 22 ms after the reset on AXUDP;
+   30 s leaves room for a 1200 Bd channel with a queue in front. */
+#define FLEXNET_RESET_WAIT 30   /* s */
+
+#define FLEX_RESET_NONE    0
+#define FLEX_RESET_WAITING 1
+#define FLEX_RESET_EXPIRED 2
+
+static int flex_reset_state(time_t reset_tx, time_t now)
+{
+    if (reset_tx == 0) return FLEX_RESET_NONE;
+    /* now < reset_tx: wall clock stepped back; expire, never wedge. */
+    if (now < reset_tx || now - reset_tx >= FLEXNET_RESET_WAIT)
+        return FLEX_RESET_EXPIRED;
+    return FLEX_RESET_WAITING;
+}
+
+/* FLRESET arguments: `<call>[-ssid] [<port>]`. A bare call means SSID 0,
+ * as a link callsign is written everywhere else. Port 0 = any port.
+ *
+ * @return 0 parsed, -1 nothing given, -2 malformed */
+static int flex_parse_reset_args(const char * tail, char * call,
+                                 size_t call_len, int * ssid, int * port)
+{
+    if (!call || call_len < 7 || !ssid || !port) return -2;
+    call[0] = '\0';
+    *ssid = 0;
+    *port = 0;
+    if (!tail) return -1;
+
+    while (*tail == ' ') tail++;
+    if (*tail == '\0' || *tail == '\r' || *tail == '\n') return -1;
+
+    size_t n = 0;
+    while (isalnum((unsigned char)*tail))
+    {
+        if (n == 6) return -2;
+        call[n++] = (char)toupper((unsigned char)*tail++);
+    }
+    call[n] = '\0';
+    if (n == 0) return -2;
+
+    if (*tail == '-')
+    {
+        tail++;
+        int v = 0, digits = 0;
+        while (isdigit((unsigned char)*tail))
+        {
+            if (++digits > 2) return -2;
+            v = v * 10 + (*tail++ - '0');
+        }
+        if (digits == 0 || v > 15) return -2;
+        *ssid = v;
+    }
+    if (*tail != '\0' && *tail != ' ' && *tail != '\r' && *tail != '\n')
+        return -2;
+
+    while (*tail == ' ') tail++;
+    if (isdigit((unsigned char)*tail))
+    {
+        int v = 0, digits = 0;
+        while (isdigit((unsigned char)*tail))
+        {
+            if (++digits > 2) return -2;
+            v = v * 10 + (*tail++ - '0');
+        }
+        if (v < 1) return -2;
+        *port = v;
+        while (*tail == ' ') tail++;
+    }
+    if (*tail != '\0' && *tail != '\r' && *tail != '\n') return -2;
+    return 0;
+}
+
+/* Does a link callsign as ConvFromAX25 prints it (`CALL` or `CALL-N`)
+ * name `call` with `ssid`? */
+static BOOL flex_reset_call_match(const char * peer, const char * call,
+                                  int ssid)
+{
+    if (!peer || !call) return FALSE;
+    size_t n = strlen(call);
+    if (n == 0 || strncmp(peer, call, n) != 0) return FALSE;
+    if (peer[n] == '\0') return ssid == 0;
+    if (peer[n] != '-') return FALSE;
+    return atoi(peer + n + 1) == ssid;
+}
+
 /* B-5 — session lifecycle, shown by FL on every build including the
    silent one: on 2026-10-11 IW2OHX-13's session to IW2OHX-14 was 49 min
    old on a 2d10h L2 link, and nothing on the node could say why. */
@@ -1081,6 +1203,7 @@ static void flex_stat_sample(time_t now)
 #define FLEV_UNREACHABLE 4   /* reachable via `from` -> unreachable     */
 #define FLEV_NEXTHOP     5   /* reachable, next hop `from` -> `to`      */
 #define FLEV_TABLE_REQ   6   /* full-table request (3+) from `from`     */
+#define FLEV_RESET       7   /* sysop routing reset sent to `from`      */
 
 struct FLEX_ROUTE_EVENT
 {
@@ -1149,6 +1272,8 @@ static void flex_rlog_line(const struct FLEX_ROUTE_EVENT * e,
     case FLEV_TABLE_REQ:
         snprintf(buf, buflen, "%-14s full-table request (3+)", e->from);
         break;
+    case FLEV_RESET:
+        snprintf(buf, buflen, "%-14s routing reset sent", e->from);  break;
     case FLEV_REACHABLE:
         snprintf(buf, buflen, "%-14s reachable via %s, cost %d",
                  d, e->to, e->cost);                                   break;
@@ -2991,6 +3116,8 @@ static void flex_load_config(void)
         if (flex_parse_lt3byte_line(line))   continue;
         if (flex_parse_bool_line(line, "FLEXNETPCFQUIESCE",
                                  &g_flexnet_pcf_quiesce)) continue;
+        if (flex_parse_bool_line(line, "FLEXNETCFALLBACK",
+                                 &g_flexnet_cfallback_enabled)) continue;
     }
     fclose(fp);
 }
@@ -3345,6 +3472,24 @@ void FlexNet_NotePeerL2Restart(unsigned char * peer_axcall, int bpq_port)
     }
 }
 
+/* v2.12 — SABM collision. Stock L2 answers a SABM on a link in state 2
+ * (our SABM out, no UA yet) with UA and stays in state 2: the neighbour
+ * is then connected while we discard its frames until one side times out
+ * (83 s after a neighbour restart, QA v2.6.0). Only a FlexNet link with
+ * no circuit qualifies, i.e. one the link keeper opened: a user's own
+ * downlink connect keeps stock behaviour.
+ *
+ * @param l2state      LINK->L2STATE when the SABM arrived
+ * @param has_circuit  LINK->CIRCUITPOINTER != 0
+ * @param flexnet_peer the sender is a declared FlexNet neighbour on the port
+ * @return TRUE to process the SABM as a new connection (L2SABM)
+ */
+BOOL FlexNet_AcceptSabmCollision(int l2state, BOOL has_circuit,
+                                 BOOL flexnet_peer)
+{
+    return l2state == 2 && !has_circuit && flexnet_peer;
+}
+
 void FlexNet_InitSession(LINKTABLE * LINK, int Port)
 {
     /* Lazy first-time init. FlexNet_Init has no external caller in
@@ -3577,6 +3722,7 @@ void FlexNet_InitSession(LINKTABLE * LINK, int Port)
        established - its INIT carries the SSID range it hosts. See
        flex_add_neighbour_entry() (B-3). */
     g_nbr_entered[sess - FlexNetSessions] = FALSE;
+    g_reset_tx[sess - FlexNetSessions]    = 0;
 
     FlexNet_Info("FlexNet: session started on port %d with %s "
                   "(sent init max_ssid=%d + keepalive)", Port, snbr, init_max);
@@ -3703,6 +3849,25 @@ void FlexNet_ProcessCE(LINKTABLE * LINK, struct DATAMESSAGE * Buffer)
         /* Before got_peer_init flips: "established" must mean before THIS INIT. */
         BOOL reinit = flex_reinit_answer(flex_is_established(sess),
                                          sess->last_init_tx, time(NULL));
+        /* v2.12 — the answer to our FLRESET: never answer it back (the
+           guard covers a fast link, not an RF one slower than 60 s), and
+           follow it as the capture shows (X)Net following ours: keepalive,
+           then the whole table through the !sent_routes path below. */
+        int sidx = (int)(sess - FlexNetSessions);
+        BOOL reset_answer = g_reset_tx[sidx] != 0;
+        if (reset_answer)
+        {
+            reinit = FALSE;
+            g_reset_tx[sidx] = 0;
+            unsigned char rka[FLEXNET_KEEPALIVE_LEN];
+            int rklen = flex_build_keepalive(rka, sizeof(rka), sess);
+            if (rklen > 0)
+                flex_send_frame(LINK, FLEXNET_PID_CE, rka, rklen);
+            sess->last_keepalive = time(NULL);
+            flex_sess_event(nbr, "routing reset answered");
+            FlexNet_Log("FLRESET: %s answered the routing reset — "
+                        "re-sending our table", nbr);
+        }
         sess->got_peer_init = TRUE;
         sess->peer_max_ssid = upper_ssid;
         flex_add_neighbour_entry(sess);
@@ -4777,7 +4942,25 @@ void FlexNet_Timer(void)
            the timer makes the re-seed independent of which frame the peer
            happens to send next. flex_is_established() still gates it, so
            nothing goes out before the peer is really there. */
-        if (g_flexnet_transit_enabled &&
+        /* v2.12 — a routing reset nobody answered: send the table
+           anyway, so the reset never leaves the peer without it. */
+        if (flex_reset_state(g_reset_tx[i], now) == FLEX_RESET_EXPIRED)
+        {
+            char rcall[20] = {0};
+            flex_sess_peer_call(sess, rcall, sizeof(rcall));
+            g_reset_tx[i] = 0;
+            flex_sess_event(rcall, "routing reset unanswered");
+            FlexNet_Log("FLRESET: %s did not answer within %d s — "
+                        "sending our table anyway", rcall, FLEXNET_RESET_WAIT);
+            if (!sess->sent_routes && flex_is_established(sess))
+            {
+                flex_send_own_routes(sess->LINK, FALSE);
+                sess->sent_routes = TRUE;
+                flex_advertise_seed_peer(i);
+            }
+        }
+
+        if (g_flexnet_transit_enabled && g_reset_tx[i] == 0 &&
             !sess->sent_routes && flex_is_established(sess))
         {
             char rcall[20] = {0};
@@ -8079,6 +8262,102 @@ void FlexNet_CmdProbe(TRANSPORTENTRY * Session, char * Bufferptr,
             "Usage: FLEXPROBE [<call>[-ssid]]\r");
     else
         Bufferptr = flex_cmd_probe_send(Session, Bufferptr, call, ssid);
+
+    SendCommandReply(Session, REPLYBUFFER,
+        (int)(Bufferptr - (char *)REPLYBUFFER));
+}
+
+/* ── FLRESET — FlexNet routing reset (v2.12) ──────────────────────────
+ * PROTOCOL_SPEC §5.3.8: (X)Net's routing reset is an ordinary type-0
+ * init sent on the live session (capture 2026-11-17, `'0>%!' CR` in I55
+ * with no DISC/SABM). The neighbour answers it as a re-init (§5.3.7):
+ * its init, a keepalive and its whole table. We then do what (X)Net was
+ * seen doing after that answer: keepalive, our whole table, and link
+ * time measured afresh. Routes learned from the neighbour are kept, as
+ * (X)Net kept them: it told its other neighbours nothing during a reset. */
+static void flex_routing_reset(int idx, time_t now)
+{
+    struct FLEXNET_SESSION * sess = &FlexNetSessions[idx];
+    char rcall[20] = {0};
+    flex_sess_peer_call(sess, rcall, sizeof(rcall));
+
+    /* Stamps last_init_tx, so the reinit guard also holds off answering
+       the neighbour's answer. */
+    flex_send_init(sess->LINK, sess);
+    g_reset_tx[idx] = now;
+
+    sess->sent_routes    = FALSE;
+    sess->pcf_quiesced   = FALSE;
+    sess->quiesced_since = 0;
+    memset(&FlexNetAdvertised[idx], 0, sizeof(FlexNetAdvertised[idx]));
+
+    sess->lt_smoothed_10ms = 0;
+    sess->lt_sample_count  = 0;
+    sess->lt_tx_pending    = FALSE;
+
+    flex_sess_event(rcall, "routing reset sent");
+    flex_rlog_link(rcall, FLEV_RESET);
+    FlexNet_Log("FLRESET: routing reset sent to %s on port %d",
+                rcall, sess->port);
+}
+
+void FlexNet_CmdReset(TRANSPORTENTRY * Session, char * Bufferptr,
+                      char * CmdTail, struct CMDX * CMD)
+{
+    (void)CMD;
+    char call[8];
+    int  ssid, port;
+    int  prc = flex_parse_reset_args(CmdTail, call, sizeof(call), &ssid, &port);
+
+    if (prc < 0)
+    {
+        Bufferptr = Cmdprintf(Session, Bufferptr,
+            "Usage: FLRESET <call>[-ssid] [<port>]\r");
+        SendCommandReply(Session, REPLYBUFFER,
+            (int)(Bufferptr - (char *)REPLYBUFFER));
+        return;
+    }
+
+    time_t now = time(NULL);
+    int found = 0;
+    for (int i = 0; i < FLEXNET_MAX_SESSIONS; i++)
+    {
+        struct FLEXNET_SESSION * sess = &FlexNetSessions[i];
+        if (!sess->active || !sess->LINK) continue;
+        if (port && sess->port != port) continue;
+        char rcall[20] = {0};
+        flex_sess_peer_call(sess, rcall, sizeof(rcall));
+        if (!flex_reset_call_match(rcall, call, ssid)) continue;
+        found++;
+
+        if (!flex_l2_connected(sess->LINK) || !flex_is_established(sess))
+        {
+            Bufferptr = Cmdprintf(Session, Bufferptr,
+                "Link to %d:%s not established, no reset sent.\r",
+                sess->port, rcall);
+            continue;
+        }
+        if (flex_reset_state(g_reset_tx[i], now) == FLEX_RESET_WAITING)
+        {
+            Bufferptr = Cmdprintf(Session, Bufferptr,
+                "Link to %d:%s: reset already waiting for an answer.\r",
+                sess->port, rcall);
+            continue;
+        }
+        flex_routing_reset(i, now);
+        Bufferptr = Cmdprintf(Session, Bufferptr,
+            "Link to %d:%s reset.\r", sess->port, rcall);
+        /* §6.3.2: PC/Flexnet restarts its measurement on an init. */
+        if (flex_peer_is_pcf(sess))
+            Bufferptr = Cmdprintf(Session, Bufferptr,
+                "  PC/Flexnet neighbour: its cost for this link starts high "
+                "and takes minutes to settle.\r");
+    }
+
+    if (!found)
+        Bufferptr = Cmdprintf(Session, Bufferptr,
+            "No FlexNet link to %s%s%.0d%s%.0d.\r", call,
+            ssid ? "-" : "", ssid, port ? " on port " : "", port);
 
     SendCommandReply(Session, REPLYBUFFER,
         (int)(Bufferptr - (char *)REPLYBUFFER));

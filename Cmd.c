@@ -2567,6 +2567,87 @@ BOOL FindLink(UCHAR * LinkCall, UCHAR * OurCall, int Port, struct _LINKTABLE ** 
 
 VOID ATTACHCMD(TRANSPORTENTRY * Session, char * Bufferptr, char * CmdTail, struct CMDX * UserCMD);
 
+/* linbpq-flexnet v2.12 FLEXNETCFALLBACK. Set only while a retry runs the
+   connect command, so CMDC00 goes straight to the FlexNet table. */
+static BOOL FlexNetCSkipNetrom = FALSE;
+
+extern char * ReplyPointer;
+
+/* Called from L4CONNECTFAILED when a NET/ROM connect has retried out.
+ * If the call has a FlexNet route, tell the user and run the same plain
+ * connect again with NET/ROM skipped, as if the user had typed it.
+ *
+ * @param L4       the failed NET/ROM downlink session (cleared by the caller)
+ * @param Partner  the user's session waiting for the result
+ * @return TRUE when the retry was started and the stock "Failure with"
+ *         message must not be sent
+ */
+BOOL FlexNet_NetromConnectFailed(TRANSPORTENTRY * L4, TRANSPORTENTRY * Partner)
+{
+	struct DATAMESSAGE * Msg;
+	struct DATAMESSAGE * Buffer;
+	struct DEST_LIST * DEST;
+	char Nodename[20];
+	char Call[12];
+	char * ptr1;
+	int len, n;
+
+	if (L4 == NULL || Partner == NULL || L4->L4TARGET.DEST == NULL)
+		return FALSE;
+
+	DEST = L4->L4TARGET.DEST;
+
+	if (!FlexNet_CFallbackWanted(FlexNet_CFallbackEnabled(), L4->Service,
+			L4->SPYFLAG != 0, Partner->L4CROSSLINK == L4,
+			FlexNet_FindRoute(DEST->DEST_CALL)))
+		return FALSE;
+
+	Msg = GetBuff();
+	if (Msg == NULL)
+		return FALSE;
+
+	Buffer = GetBuff();
+	if (Buffer == NULL)
+	{
+		ReleaseBuffer(Msg);
+		return FALSE;
+	}
+
+	Msg->PID = 0xf0;
+	ptr1 = SetupNodeHeader(Msg);
+	Nodename[DecodeNodeName((char *)DEST->DEST_CALL, Nodename)] = 0;
+	ptr1 += snprintf(ptr1, 80, "Failure with %s over NET/ROM - trying FlexNet\r",
+		Nodename);
+	Msg->LENGTH = (int)(ptr1 - (char *)Msg);
+	C_Q_ADD(&Partner->L4TX_Q, Msg);
+	PostDataAvailable(Partner);
+
+	Partner->L4CROSSLINK = 0;		// Back to command level, as stock does
+
+	//	Run "C <call> [S]" for the user, the way InnerCommandHandler does
+
+	len = ConvFromAX25((unsigned char *)DEST->DEST_CALL, (unsigned char *)Call);
+	Call[len] = 0;
+
+	memset(COMMANDBUFFER, ' ', 80);
+	memset(OrigCmdBuffer, 0, 80);
+	n = snprintf(OrigCmdBuffer, 80, "C %s%s", Call, Partner->STAYFLAG ? " S" : "");
+	if (n > 79)
+		n = 79;
+	memcpy(COMMANDBUFFER, OrigCmdBuffer, n);
+
+	REPLYBUFFER = Buffer;
+	Buffer->PID = 0xf0;
+	ReplyPointer = SetupNodeHeader(Buffer);
+	ALIASINVOKED = 0;
+
+	FlexNetCSkipNetrom = TRUE;
+	DoTheCommand(Partner);
+	FlexNetCSkipNetrom = FALSE;
+
+	return TRUE;
+}
+
 VOID CMDC00(TRANSPORTENTRY * Session, char * Bufferptr, char * CmdTail, struct CMDX * CMD)
 {
 	//	PROCESS CONNECT COMMAND
@@ -2851,7 +2932,10 @@ NoPort:
 		}
 	}
 
-	if (axcalls[7] == 0)
+	//	linbpq-flexnet v2.12: a FLEXNETCFALLBACK retry skips NET/ROM,
+	//	which has just failed for this call.
+
+	if (axcalls[7] == 0 && !FlexNetCSkipNetrom)
 	{
 		//	SEE IF CALL TO ANOTHER NODE 
 
@@ -4949,6 +5033,7 @@ struct CMDX COMMANDS[] =
 	"MAXTT       ",6,SWITCHVALW,(size_t)&MAXRTT,
 	"FLEXPROBE   ",5,FlexNet_CmdProbe,0,
 	"FLOG        ",4,FlexNet_CmdLog,0,
+	"FLRESET     ",7,FlexNet_CmdReset,0,
 	"PASSWORD    ", 8, PWDCMD, 0,
 
 	"************", 12, APPLCMD, 0,

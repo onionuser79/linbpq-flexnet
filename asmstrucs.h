@@ -1633,6 +1633,8 @@ void FlexNet_CmdStat(TRANSPORTENTRY * Session, char * Bufferptr,
 		     char * CmdTail, struct CMDX * CMD);
 void FlexNet_CmdLog(TRANSPORTENTRY * Session, char * Bufferptr,
 		    char * CmdTail, struct CMDX * CMD);
+void FlexNet_CmdReset(TRANSPORTENTRY * Session, char * Bufferptr,
+		      char * CmdTail, struct CMDX * CMD);
 void FlexNet_CmdLocals(TRANSPORTENTRY * Session, char * Bufferptr,
 		       char * CmdTail, struct CMDX * CMD);
 /* v2.11.3: a caller connected at L2 straight to an APPLCALL/alias, and
@@ -1641,6 +1643,11 @@ BOOL FlexNet_SessionIsDirectAppl(TRANSPORTENTRY * Session);
 void FlexNet_StripStayFlag(char * tail);
 BOOL FlexNet_CheckIncoming(PPORTCONTROL PORT, unsigned char * dest);
 int  FlexNet_FindRoute(unsigned char * axcall);
+/* v2.12 FLEXNETCFALLBACK: retry a failed NET/ROM connect over FlexNet. */
+BOOL FlexNet_CFallbackEnabled(void);
+BOOL FlexNet_CFallbackWanted(BOOL enabled, int service, BOOL spy,
+			     BOOL has_partner, int flex_port);
+BOOL FlexNet_NetromConnectFailed(TRANSPORTENTRY * L4, TRANSPORTENTRY * Partner);
 BOOL FlexNet_GetNeighborCall(int port, unsigned char * axcall_out);
 BOOL FlexNet_IsPeerFlexNetMapped(unsigned char * peer_axcall, int bpq_port);
 int  FlexNet_PeerLinkOpts(unsigned char * peer_axcall, int bpq_port);
@@ -1657,6 +1664,11 @@ BOOL FlexNet_TryAdoptSession(struct _LINKTABLE * new_link, int bpq_port);
 void FlexNet_Log(const char * format, ...);
 void FlexNet_LogFrame(const char * tag, unsigned char * frame, int len);
 void FlexNet_NotePeerL2Restart(unsigned char * peer_axcall, int bpq_port);
+/* v2.12: TRUE when a SABM arriving on a link in L2 state `l2state` is a
+   collision with our own SABM to a FlexNet neighbour, to be taken as the
+   connection rather than answered with a repeated UA. */
+BOOL FlexNet_AcceptSabmCollision(int l2state, BOOL has_circuit,
+				 BOOL flexnet_peer);
 /* v2.3 local calls: is `axcall` an advertised FLEXNETLOCAL call, and set
    the H-bit on our own node call when it is the first reply digi of a
    frame sent as one. */

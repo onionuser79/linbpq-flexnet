@@ -7,7 +7,7 @@ U=tools/unit
 bash $U/extract.sh FlexNetCode.c \
     define:FLEX_RLOG_SIZE define:FLEV_LINK_UP define:FLEV_LINK_DOWN \
     define:FLEV_REACHABLE define:FLEV_UNREACHABLE define:FLEV_NEXTHOP \
-    define:FLEV_TABLE_REQ struct:FLEX_ROUTE_EVENT struct:FLEX_RLOG \
+    define:FLEV_TABLE_REQ define:FLEV_RESET struct:FLEX_ROUTE_EVENT struct:FLEX_RLOG \
     flex_rlog_put flex_rlog_nth flex_rlog_classify flex_rlog_line \
     flex_rlog_match \
     > $U/extracted_rlog.inc
