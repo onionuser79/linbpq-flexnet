@@ -269,6 +269,23 @@ case of the unsolicited init §5.3.4 otherwise advises against. Removing
 a link at the (X)Net console was observed to send the same init first,
 then DISC.
 
+5.3.9. **Receiving a reset.** Only a receiver that implements §5.3.7
+answers the reset with an init. Observed on the live network, an init
+sent on an established link to:
+
+| Neighbour | Response |
+|---|---|
+| (X)Net | No init. Route records at once; a keepalive and a link-time frame, at once when the init was followed by a keepalive, otherwise about 13 s later. Not its whole table (12 records of 126 in one capture). The link stayed up |
+| WAMPES | No init and no FlexNet frame; the I-frame was acknowledged at L2 |
+| linbpq-flexnet (§5.3.7) | Its init, a keepalive and its whole table |
+
+A node that sends a reset SHOULD therefore not wait for an answering
+init before re-sending its own table: it SHOULD send the init, a
+keepalive and its whole table together, which is what (X)Net was seen
+sending after its own reset (§5.3.8). An init that arrives shortly after
+a reset the node sent is the neighbour's answer and MUST NOT be answered
+again (§5.3.7's guard covers fast links only).
+
 ### 5.4 Type 1 — Link time
 
 ```
@@ -427,6 +444,16 @@ The chain is always **anchored on the node that asked**:
    peer's first keepalive, which PC/Flexnet may not send promptly.
 5. From then on: keepalives, link-time frames and route records flow as
    described below.
+
+6.1.1. **SABM collision.** (X)Net and PC/Flexnet wait to be called on
+AXUDP; two nodes that both open the link (linbpq-flexnet's
+`FLEXNETLINK=`) can send SABM at the same moment, typically after one of
+them restarts. A node that answers the neighbour's SABM with UA but
+stays waiting for the UA to its own SABM is connected in the
+neighbour's view only: it discards the neighbour's init and every frame
+after it until one side times out (about 80 s observed). A node that
+opens links itself SHOULD take a neighbour's SABM received while its own
+is outstanding as the connection, and start the FlexNet session at once.
 
 ### 6.2 Keepalive
 

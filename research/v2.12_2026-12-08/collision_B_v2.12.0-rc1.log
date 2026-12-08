@@ -1,0 +1,17 @@
+11:14:49 +   0.00 listening 127.0.0.1:10197; node IR2UFV; collide N0FAKE-7; blackhole N0FAKE-8
+11:15:01 +  11.39 RX IR2UFV>N0FAKE-7 SABM P/F
+11:15:01 +  11.39 TX N0FAKE-7>IR2UFV SABM P/F
+11:15:01 +  11.41 RX IR2UFV>N0FAKE-7 UA P/F
+11:15:01 +  11.41 TX N0FAKE-7>IR2UFV I ns=0 nr=0 b'00%!\r'
+11:15:01 +  11.42 RX IR2UFV>N0FAKE-7 I ns=0 nr=0 b'08%!\r'
+11:15:01 +  11.42 TX N0FAKE-7>IR2UFV RR nr=1
+11:15:01 +  11.42 RX IR2UFV>N0FAKE-7 I ns=1 nr=0 P/F b'2                                                                                                                                                                                                                                                '
+11:15:01 +  11.42 TX N0FAKE-7>IR2UFV RR nr=2 P/F
+11:15:01 +  11.43 RX IR2UFV>N0FAKE-7 RR nr=1
+11:15:01 +  11.45 RX IR2UFV>N0FAKE-7 I ns=2 nr=1 b'3IR2UFV081 \r'
+11:15:01 +  11.45 TX N0FAKE-7>IR2UFV RR nr=3
+11:15:01 +  11.45 RX IR2UFV>N0FAKE-7 I ns=3 nr=1 P/F b'3-\r'
+11:15:01 +  11.45 TX N0FAKE-7>IR2UFV RR nr=4 P/F
+11:15:01 +  11.50 RX IR2UFV>N0FAKE-7 I ns=4 nr=1 P/F b'6!    1IR2UFV N0FAKE-7 N0FAKE-7'
+11:15:01 +  11.50 TX N0FAKE-7>IR2UFV RR nr=5 P/F
+11:15:49 +  60.06 done

@@ -974,8 +974,9 @@ static BOOL g_nbr_entered[FLEXNET_MAX_SESSIONS];
    session struct is defined twice. */
 static time_t g_reset_tx[FLEXNET_MAX_SESSIONS];
 
-/* The 2026-11-17 capture saw the answer 22 ms after the reset on AXUDP;
-   30 s leaves room for a 1200 Bd channel with a queue in front. */
+/* How long a LinBPQ neighbour's init after our FLRESET counts as its
+   answer. The 2026-11-17 capture saw an answer 22 ms after the reset on
+   AXUDP; 30 s leaves room for a 1200 Bd channel with a queue in front. */
 #define FLEXNET_RESET_WAIT 30   /* s */
 
 #define FLEX_RESET_NONE    0
@@ -3849,24 +3850,17 @@ void FlexNet_ProcessCE(LINKTABLE * LINK, struct DATAMESSAGE * Buffer)
         /* Before got_peer_init flips: "established" must mean before THIS INIT. */
         BOOL reinit = flex_reinit_answer(flex_is_established(sess),
                                          sess->last_init_tx, time(NULL));
-        /* v2.12 — the answer to our FLRESET: never answer it back (the
-           guard covers a fast link, not an RF one slower than 60 s), and
-           follow it as the capture shows (X)Net following ours: keepalive,
-           then the whole table through the !sent_routes path below. */
+        /* v2.12 — a LinBPQ neighbour answers our FLRESET with its own
+           init (§5.3.7). Never answer that back: the 60 s guard covers a
+           fast link, not an RF one slower than that. */
         int sidx = (int)(sess - FlexNetSessions);
-        BOOL reset_answer = g_reset_tx[sidx] != 0;
-        if (reset_answer)
+        if (flex_reset_state(g_reset_tx[sidx], time(NULL)) ==
+            FLEX_RESET_WAITING)
         {
             reinit = FALSE;
             g_reset_tx[sidx] = 0;
-            unsigned char rka[FLEXNET_KEEPALIVE_LEN];
-            int rklen = flex_build_keepalive(rka, sizeof(rka), sess);
-            if (rklen > 0)
-                flex_send_frame(LINK, FLEXNET_PID_CE, rka, rklen);
-            sess->last_keepalive = time(NULL);
             flex_sess_event(nbr, "routing reset answered");
-            FlexNet_Log("FLRESET: %s answered the routing reset — "
-                        "re-sending our table", nbr);
+            FlexNet_Log("FLRESET: %s answered the routing reset", nbr);
         }
         sess->got_peer_init = TRUE;
         sess->peer_max_ssid = upper_ssid;
@@ -4942,25 +4936,12 @@ void FlexNet_Timer(void)
            the timer makes the re-seed independent of which frame the peer
            happens to send next. flex_is_established() still gates it, so
            nothing goes out before the peer is really there. */
-        /* v2.12 — a routing reset nobody answered: send the table
-           anyway, so the reset never leaves the peer without it. */
+        /* v2.12 — (X)Net and WAMPES do not answer a routing reset with
+           an init; stop waiting for one. */
         if (flex_reset_state(g_reset_tx[i], now) == FLEX_RESET_EXPIRED)
-        {
-            char rcall[20] = {0};
-            flex_sess_peer_call(sess, rcall, sizeof(rcall));
             g_reset_tx[i] = 0;
-            flex_sess_event(rcall, "routing reset unanswered");
-            FlexNet_Log("FLRESET: %s did not answer within %d s — "
-                        "sending our table anyway", rcall, FLEXNET_RESET_WAIT);
-            if (!sess->sent_routes && flex_is_established(sess))
-            {
-                flex_send_own_routes(sess->LINK, FALSE);
-                sess->sent_routes = TRUE;
-                flex_advertise_seed_peer(i);
-            }
-        }
 
-        if (g_flexnet_transit_enabled && g_reset_tx[i] == 0 &&
+        if (g_flexnet_transit_enabled &&
             !sess->sent_routes && flex_is_established(sess))
         {
             char rcall[20] = {0};
@@ -8270,11 +8251,12 @@ void FlexNet_CmdProbe(TRANSPORTENTRY * Session, char * Bufferptr,
 /* ── FLRESET — FlexNet routing reset (v2.12) ──────────────────────────
  * PROTOCOL_SPEC §5.3.8: (X)Net's routing reset is an ordinary type-0
  * init sent on the live session (capture 2026-11-17, `'0>%!' CR` in I55
- * with no DISC/SABM). The neighbour answers it as a re-init (§5.3.7):
- * its init, a keepalive and its whole table. We then do what (X)Net was
- * seen doing after that answer: keepalive, our whole table, and link
- * time measured afresh. Routes learned from the neighbour are kept, as
- * (X)Net kept them: it told its other neighbours nothing during a reset. */
+ * with no DISC/SABM), followed by a keepalive, its whole table and link
+ * time measured afresh. We send the same, all at once: only a LinBPQ
+ * neighbour answers the init with its own (§5.3.7); (X)Net and WAMPES
+ * were seen not to (2026-12-08), so waiting for an answer would only
+ * delay the table. Routes learned from the neighbour are kept, as (X)Net
+ * kept them: it told its other neighbours nothing during a reset. */
 static void flex_routing_reset(int idx, time_t now)
 {
     struct FLEXNET_SESSION * sess = &FlexNetSessions[idx];
@@ -8294,6 +8276,16 @@ static void flex_routing_reset(int idx, time_t now)
     sess->lt_smoothed_10ms = 0;
     sess->lt_sample_count  = 0;
     sess->lt_tx_pending    = FALSE;
+
+    unsigned char ka[FLEXNET_KEEPALIVE_LEN];
+    int klen = flex_build_keepalive(ka, sizeof(ka), sess);
+    if (klen > 0)
+        flex_send_frame(sess->LINK, FLEXNET_PID_CE, ka, klen);
+    sess->last_keepalive = now;
+
+    flex_send_own_routes(sess->LINK, FALSE);
+    sess->sent_routes = TRUE;
+    flex_advertise_seed_peer(idx);
 
     flex_sess_event(rcall, "routing reset sent");
     flex_rlog_link(rcall, FLEV_RESET);

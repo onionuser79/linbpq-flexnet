@@ -1,4 +1,4 @@
-# linbpq-flexnet v2.11.7
+# linbpq-flexnet v2.12.0-rc1
 
 FlexNet routing for **LinBPQ**. A LinBPQ node gains a native FlexNet
 (CE/CF) protocol stack alongside its NET/ROM stack, so it can peer with
@@ -42,7 +42,11 @@ entry with the `F` flag, or a `FLEXNETLINK=` neighbour on a KISS port:
   neighbour is used for each destination.
 - Outbound: `C <call>` from the BPQ console reaches any FlexNet
   destination. The node's own callsign is kept in the digipeater chain,
-  so remote stations see the connection coming from this node.
+  so remote stations see the connection coming from this node. A call
+  that NET/ROM also knows is tried over NET/ROM first and, if that
+  connect fails, over FlexNet (`FLEXNETCFALLBACK`).
+- A routing reset on a live link on demand (`FLRESET`), as (X)Net's
+  sysop can send one.
 - Inbound: FlexNet users can connect to the node, to its applications,
   and to its advertised SSIDs.
 - Hop-by-hop path discovery (CE types 6/7), with a persistent path
@@ -55,6 +59,9 @@ entry with the `F` flag, or a `FLEXNETLINK=` neighbour on a KISS port:
   and the start of the payload instead of nothing.
 - PC/Flexnet compatibility: link-timing and route-exchange rules that
   PC/Flexnet requires to keep the link up.
+- A link the node opens itself (`FLEXNETLINK=`) comes up at once when
+  the neighbour's connect request crosses the node's own, instead of
+  staying half-open until one side times out.
 
 **Opt-in router behaviour** (all off by default):
 
@@ -124,11 +131,11 @@ build or may lose upstream changes.
 
 ```bash
 cd ~/linbpq-build
-for f in asmstrucs.h bpqaxip.c L2Code.c Cmd.c HTTPcode.c Moncode.c makefile; do
+for f in asmstrucs.h bpqaxip.c L2Code.c L4Code.c Cmd.c HTTPcode.c Moncode.c makefile; do
     [ -f "$f.orig" ] || cp "$f" "$f.orig"          # keep the originals once
 done
 for f in FlexNetCode.c flexnet_l3.c flexnet_l3.h \
-         asmstrucs.h bpqaxip.c L2Code.c Cmd.c HTTPcode.c Moncode.c makefile; do
+         asmstrucs.h bpqaxip.c L2Code.c L4Code.c Cmd.c HTTPcode.c Moncode.c makefile; do
     cp ~/linbpq-flexnet/$f .
 done
 ```
@@ -404,6 +411,7 @@ by a space, `=` or `:`. Boolean values: `YES`/`NO`, `ON`/`OFF`, `1`/`0`,
 | `FLEXNETPATHFORWARD YES\|NO` | `NO` | Relay other nodes' path queries |
 | `FLEXNETPCFQUIESCE YES\|NO` | `YES` | Follow PC/Flexnet's route-exchange rule |
 | `FLEXNETLT3BYTE YES\|NO` | `NO` | Accept 3-byte link-time frames |
+| `FLEXNETCFALLBACK YES\|NO` | `YES` | Retry a failed NET/ROM `C <call>` over FlexNet |
 | `FLEXNET=YES\|NO` | `NO` | In a KISS port block: FlexNet on this port |
 | `FLEXNETLINK=call [F<opts>]` | none | In a KISS port block: a FlexNet neighbour on this port. In an AXUDP port block: keep the link to this `MAP … F` neighbour up |
 
@@ -681,6 +689,26 @@ node then measures fast links correctly and answers those frames. The
 default is kept for compatibility with existing deployments; `YES` is
 recommended and is used on the production router configuration.
 
+### `FLEXNETCFALLBACK YES|NO`
+
+Default `YES`. `C <call>` looks the call up in LinBPQ's NET/ROM nodes
+table before the FlexNet table, so a call in both is connected over
+NET/ROM. If that connect fails (no answer after the NET/ROM retries,
+`L4TIMEOUT` × `L4RETRIES`), the node tells the user and connects the
+same call again over FlexNet, provided FlexNet has a route to it:
+
+```
+NODEAL:NODEA} Failure with DESTAL:DEST over NET/ROM - trying FlexNet
+NODEAL:NODEA} Connected to DEST
+```
+
+Applies to a plain `C <call>` (with or without `S`) only: a NET/ROM-X
+service connect (`C 12@DEST`) and a spy connect (`Z`) end with the usual
+`Failure with` message, as does any call FlexNet does not route. With
+`NO`, every failed NET/ROM connect ends with `Failure with`. To force
+FlexNet without waiting for NET/ROM to fail, give the port and the
+neighbour: `C 3 DEST V NODEB`.
+
 ### Compile-time switches
 
 | Switch | Default | Effect |
@@ -860,9 +888,10 @@ reconnects.
 Below it, the last four of these events, newest first: day of month and
 time, neighbour, and what happened. The event is `session started`,
 `closed by L2`, `reaped: L2STATE=n` (the AX.25 state the link was stuck
-in), `reaped: no LINK`, `LINK slot moved`, or `peer re-INIT answered`
+in), `reaped: no LINK`, `LINK slot moved`, `peer re-INIT answered`
 (the neighbour restarted its side of an established session and was
-answered).
+answered), `routing reset sent` (`FLRESET`) or `routing reset answered`
+(the neighbour answered it with its own init).
 
 #### `Parser:` line
 
@@ -1041,8 +1070,37 @@ FlexNet route events: 1406 since start, last 512 kept, matching DEST
 A ring in memory of the last 512 routing events, oldest first: a
 destination becoming reachable or unreachable, its next hop changing, a
 FlexNet link coming up or going down, and a full-table request (`3+`)
-received. A cost change on an unchanged next hop is not an event. The
-log is empty after a restart and needs no debug build. Sysop only.
+received, and a routing reset sent with `FLRESET`. A cost change on an
+unchanged next hop is not an event. The log is empty after a restart and
+needs no debug build. Sysop only.
+
+### `FLRESET` — routing reset on a live link (sysop)
+
+```
+FLRESET NODEB        reset the FlexNet link to NODEB (SSID 0)
+FLRESET NODEB-2      ...to NODEB-2
+FLRESET NODEB 3      ...only on port 3, when NODEB is linked on more than one
+```
+
+```
+Link to 3:NODEB reset.
+```
+
+Sends the neighbour a FlexNet routing reset — an init on the established
+link, without disconnecting it — as (X)Net's sysop command for it does.
+The node then sends a keepalive and its whole table at once, and starts
+measuring the link time afresh. Routes learned from the neighbour are
+kept, and the node's other neighbours are not told anything. Use it when
+a neighbour's view of this node looks stale or incomplete.
+
+What the neighbour does with the reset depends on its software: LinBPQ
+with this module answers with its own init and its whole table; (X)Net
+answers with a keepalive, a link-time frame and some route records;
+WAMPES acknowledges it and nothing else. A PC/Flexnet neighbour restarts
+its link measurement, so its cost for the link starts high and takes
+minutes to settle — the command says so when the neighbour is
+PC/Flexnet. A link that is not established is not reset; a second reset
+within 30 s of the first is refused. Sysop only.
 
 ### `FLEXPROBE` — path query on demand (sysop)
 
@@ -1120,11 +1178,11 @@ Shows the LinBPQ version and the FlexNet module version.
   path's round-trip time.
 - Fixed table sizes: up to 8 FlexNet neighbours, 2000 destinations,
   128 concurrent transit circuits, 16 local callsigns.
-- `C <call>` tries LinBPQ's NET/ROM nodes table before FlexNet. A
-  callsign present in both is connected over NET/ROM, even when that path
-  is broken and the FlexNet one works; there is no fallback. Use an
-  explicit port and digipeater (`C 3 DEST V NODEB`) to force the FlexNet
-  path.
+- `C <call>` tries LinBPQ's NET/ROM nodes table before FlexNet and
+  falls back to FlexNet only after the NET/ROM connect has failed
+  (`FLEXNETCFALLBACK`): the two paths are not compared by cost, so a
+  slow but working NET/ROM path wins. Use an explicit port and
+  digipeater (`C 3 DEST V NODEB`) to force the FlexNet path.
 - LinBPQ has no command to re-read an AXIP port's configuration while
   running, and `FLEXNET=` / `FLEXNETLINK=` are read once at start-up, so
   changing a link or its options needs a restart.

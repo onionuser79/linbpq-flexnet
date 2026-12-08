@@ -2590,16 +2590,25 @@ BOOL FlexNet_NetromConnectFailed(TRANSPORTENTRY * L4, TRANSPORTENTRY * Partner)
 	char Nodename[20];
 	char Call[12];
 	char * ptr1;
-	int len, n;
+	int len, n, FlexPort;
 
 	if (L4 == NULL || Partner == NULL || L4->L4TARGET.DEST == NULL)
 		return FALSE;
 
 	DEST = L4->L4TARGET.DEST;
 
+	FlexPort = FlexNet_FindRoute(DEST->DEST_CALL);
+
+	//	Debug trace only: which condition decided (FlexNet_Log is silent
+	//	on release builds)
+
+	FlexNet_Log("CFALLBACK: NET/ROM connect failed; enabled=%d service=%d "
+		"spy=%d user-waiting=%d flexnet-port=%d",
+		FlexNet_CFallbackEnabled(), L4->Service, L4->SPYFLAG,
+		Partner->L4CROSSLINK == L4, FlexPort);
+
 	if (!FlexNet_CFallbackWanted(FlexNet_CFallbackEnabled(), L4->Service,
-			L4->SPYFLAG != 0, Partner->L4CROSSLINK == L4,
-			FlexNet_FindRoute(DEST->DEST_CALL)))
+			L4->SPYFLAG != 0, Partner->L4CROSSLINK == L4, FlexPort))
 		return FALSE;
 
 	Msg = GetBuff();
