@@ -106,6 +106,8 @@ static void test_lines(void)
     eq(b, "IW2OHX-14      link down", "link down");
     e.type = FLEV_TABLE_REQ; flex_rlog_line(&e, b, sizeof(b));
     eq(b, "IW2OHX-14      full-table request (3+)", "3+");
+    e.type = FLEV_RESET;     flex_rlog_line(&e, b, sizeof(b));
+    eq(b, "IW2OHX-14      routing reset sent", "FLRESET");
 
     char tiny[6];
     flex_rlog_line(&e, tiny, sizeof(tiny));

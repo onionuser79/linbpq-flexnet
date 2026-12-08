@@ -7,6 +7,8 @@ command details are in [README.md](README.md); protocol details in
 
 | Version | Date | LinBPQ base | Highlights |
 |---|---|---|---|
+| [2.12.0](#v2120--2026-12-08) | 2026-12-08 | 6.0.26.1 | `FLRESET`, `C` falls back to FlexNet, SABM collision recovery |
+| [2.12.0-rc1](#v2120-rc1--2026-12-08) | 2026-12-08 | 6.0.26.1 | `FLRESET`, `C` falls back to FlexNet, SABM collision recovery (release candidate) |
 | [2.11.7](#v2117--2026-11-26) | 2026-11-26 | 6.0.26.1 | Monitor decodes FlexNet frames; undecoded PIDs no longer drop their payload |
 | [2.11.6](#v2116--2026-11-25) | 2026-11-25 | 6.0.26.1 | Monitor decodes IP datagrams in full |
 | [2.11.5](#v2115--2026-11-23) | 2026-11-23 | 6.0.26.1 | Web server: a malformed port-page request no longer crashes the node |
@@ -44,6 +46,65 @@ command details are in [README.md](README.md); protocol details in
 | [2.1.x](#v21x--2026-05-16--2026-09-14) | 2026-05 → 09 | up to 6.0.25.40 | PC/Flexnet compatibility; upstream rebases |
 | [2.0.0](#v200--2026-05-15) | 2026-05-15 | 6.0.25.x | First general release |
 | [1.x](#v1x--2026-04-12--2026-05-15) | 2026-04 → 05 | 6.0.25.x | Development series |
+
+---
+
+## v2.12.0 — 2026-12-08
+
+**Routing reset on demand, `C` falls back to FlexNet, and a link left
+half-open by a SABM collision comes up.** Same content as
+[v2.12.0-rc1](#v2120-rc1--2026-12-08), which has the details; the
+release candidate ran on a test node beside an (X)Net and a WAMPES
+neighbour.
+
+- `FLRESET <call>[-ssid] [<port>]` (sysop): FlexNet routing reset on a
+  live link — init, keepalive and the node's whole table at once.
+- `FLEXNETCFALLBACK` (default `YES`): a plain `C <call>` that fails over
+  NET/ROM is connected again over FlexNet when FlexNet routes the call.
+- A neighbour's SABM that crosses the node's own on a link the node
+  opens (`FLEXNETLINK=`) is taken as the connection.
+
+**Upgrade:** drop-in. `L4Code.c` joins the overlaid files: copy it with
+the others.
+
+**Wire:** as rc1 — an init on an established link only when the sysop
+sends `FLRESET`, and the node's L2 answer to a crossing SABM.
+
+---
+
+## v2.12.0-rc1 — 2026-12-08
+
+**Routing reset on demand, `C` falls back to FlexNet, and a link left
+half-open by a SABM collision comes up.**
+
+- **`FLRESET <call>[-ssid] [<port>]`** (sysop) sends a FlexNet routing
+  reset on a live link: an init on the established session, as (X)Net's
+  sysop command does, followed at once by a keepalive and the node's
+  whole table; the node's link-time measurement for the neighbour starts
+  afresh. Routes learned from the neighbour are kept. A LinBPQ
+  neighbour's answering init is recognised and not answered back. Shown
+  in `FL +` session events and in `FLOG`.
+- **`FLEXNETCFALLBACK`** (new directive, default `YES`): a plain
+  `C <call>` that went to NET/ROM and failed is connected again over
+  FlexNet when FlexNet has a route to the call. The user sees
+  `Failure with ALIAS:CALL over NET/ROM - trying FlexNet` and then the
+  FlexNet connect. Service (`C 12@NODE`) and spy (`Z`) connects are not
+  retried. The two paths are not yet compared by cost: NET/ROM is still
+  tried first.
+- **SABM collision.** When the node is opening a FlexNet link itself
+  (`FLEXNETLINK=`) and the neighbour's SABM crosses its own, stock L2
+  answered with UA but stayed in the connecting state, discarding the
+  neighbour's frames until one side timed out (about 80 s with
+  `FRACK=3000`, `RETRIES=25`). The neighbour's SABM is now taken as the
+  connection. Only links the node opens with no user session waiting
+  on them change; every other connect keeps stock behaviour.
+
+**Upgrade:** drop-in. `L4Code.c` joins the overlaid files (one call in
+`L4CONNECTFAILED`): copy it with the others.
+
+**Wire:** `FLRESET` sends an init on an established link — only when the
+sysop asks. The SABM-collision change alters the node's L2 answer to a
+neighbour's SABM in that one case. Nothing else changes on the wire.
 
 ---
 

@@ -329,8 +329,8 @@ It holds only the files that differ from upstream `g8bpq/linbpq`
 
 | Ours only (new) | Modified from upstream |
 |---|---|
-| `FlexNetCode.c` — the FlexNet implementation | `Cmd.c` (`V`, `FL`, `D` commands) |
-| `flexnet_l3.c` / `flexnet_l3.h` | `L2Code.c`, `asmstrucs.h`, `bpqaxip.c`, `makefile`, `HTTPcode.c` (v2.11.5: two NULL guards only, patch 0002), `Moncode.c` (v2.11.6: `DISPLAYIPDATAGRAM` rewritten, callers pass bytes present; v2.11.7: `DISPLAYFLEXNET` for PID 0xCE + `DISPLAYOTHERPID` default, output capped at `MON_CE_BUDGET` 600 because the smallest caller buffer is 1000) |
+| `FlexNetCode.c` — the FlexNet implementation | `Cmd.c` (`V`, `FL`, `D` commands; v2.12 `FlexNet_NetromConnectFailed` + `FlexNetCSkipNetrom`) |
+| `flexnet_l3.c` / `flexnet_l3.h` | `L2Code.c`, `asmstrucs.h`, `bpqaxip.c`, `makefile`, `HTTPcode.c` (v2.11.5: two NULL guards only, patch 0002), `Moncode.c` (v2.11.6: `DISPLAYIPDATAGRAM` rewritten, callers pass bytes present; v2.11.7: `DISPLAYFLEXNET` for PID 0xCE + `DISPLAYOTHERPID` default, output capped at `MON_CE_BUDGET` 600 because the smallest caller buffer is 1000), `L4Code.c` (v2.12: one hook in `L4CONNECTFAILED` → `FlexNet_NetromConnectFailed`, FLEXNETCFALLBACK) |
 
 `patches/` holds stand-alone fixes to **stock** LinBPQ paths (0001 = L2
 connect to an aliased APPL queued the first 12 chars of the alias instead of
@@ -339,7 +339,7 @@ the APPL name → Telnet `ATTACH` aliases fail via L2/FlexNet; issue #1,
 `research/patch0001_2026-10-02/LIVE_TEST.md`; **folded into the overlay in v2.3.1**). A patch is not in the overlay until a release folds it in;
 the upstream variant is CRLF and protected by `.gitattributes`.
 
-Those six modified files are the **entire upstream-rebase conflict surface** —
+Those modified files (eight since v2.12) are the **entire upstream-rebase conflict surface** —
 the weekly upstream watcher flags exactly these. Everything else in a build
 tree comes from upstream untouched.
 
@@ -506,6 +506,18 @@ Three compile-time switches, and the way to set them is not obvious:
   linked from a probe slot by the 1-based `sysop_ring` (0 = background, so
   the slot's memset keeps it so). Live 2026-10-16: base SSIDs answered, an
   unused SSID inside the range (`DB0FAA-3`) timed out 2/2.
+- **v2.12 (2026-12-08)**: `FLRESET` sends init + KA + whole table at
+  once — (X)Net -14 and WAMPES do NOT answer a mid-session init with an
+  init (spec §5.3.9), so waiting is useless; `g_reset_tx[]` (parallel
+  array) only marks a LinBPQ answer so it is not re-answered.
+  `FLEXNETCFALLBACK`: `L4CONNECTFAILED` → `FlexNet_NetromConnectFailed`
+  (Cmd.c) runs `C <call> [S]` via `DoTheCommand` with `FlexNetCSkipNetrom`
+  set. Test right after a restart may miss: FlexNet table still empty
+  (`CFALLBACK: … flexnet-port=0` in the debug trace). SABM collision:
+  `FlexNet_AcceptSabmCollision` in L2Code's SABM-on-existing-link path,
+  state 2 + no circuit + FlexNet peer → `L2SABM`. Live harness:
+  `tools/fake_l2_peer.py` (collide + NET/ROM blackhole on one UDP port);
+  evidence `research/v2.12_2026-12-08/LIVE_TEST.md`.
 - `ConvFromAX25()` writes **more than 10 chars**. Normalised-callsign buffers
   are `char buf[20]`, never `char buf[FLEXNET_MAX_CALLSIGN]` — a real overflow
   was fixed from getting this wrong.
@@ -514,7 +526,7 @@ Three compile-time switches, and the way to set them is not obvious:
 
 Two constants at the top of `FlexNetCode.c`:
 
-- `FLEXNET_VERSION_STR` (currently `"v2.11.7"`) — user-facing, shown by `V`.
+- `FLEXNET_VERSION_STR` (currently `"v2.12.0"`) — user-facing, shown by `V`.
   Bump every release, **including version-string-only releases**: the string
   tracks the upstream baseline even when nothing functional changed.
 - `FLEXNET_VERSION_PROTO` (currently `"linbpq-1.9"`) — wire-visible identity in

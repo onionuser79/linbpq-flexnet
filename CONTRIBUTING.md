@@ -8,9 +8,9 @@ upstream:
 
 | New | Modified from upstream |
 |---|---|
-| `FlexNetCode.c`, `flexnet_l3.c`, `flexnet_l3.h` | `Cmd.c`, `L2Code.c`, `HTTPcode.c`, `Moncode.c`, `asmstrucs.h`, `bpqaxip.c`, `makefile` |
+| `FlexNetCode.c`, `flexnet_l3.c`, `flexnet_l3.h` | `Cmd.c`, `L2Code.c`, `L4Code.c`, `HTTPcode.c`, `Moncode.c`, `asmstrucs.h`, `bpqaxip.c`, `makefile` |
 
-The six modified files are the whole conflict surface when rebasing onto
+The modified files are the whole conflict surface when rebasing onto
 a new upstream version. Rebase with a three-way merge (old upstream →
 new upstream, applied to ours), normalising line endings first — upstream
 files mix CRLF and LF. Check that every line of our delta survives.

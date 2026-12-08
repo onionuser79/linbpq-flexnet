@@ -354,3 +354,23 @@ checked for NUL/0xFE/0xFF (the telnet monitor framing bytes).
 ```sh
 bash tools/unit/run_flexnet_decode.sh
 ```
+
+## test_reset.c / test_cfallback.c / test_sabm_collision.c (v2.12)
+
+`run_reset.sh` pins `FLRESET`'s argument parser (`<call>[-ssid] [<port>]`,
+bare call = SSID 0), the match of a typed call against a link call as
+`ConvFromAX25` prints it (`IR2UFV` must not match `IR2UFV-3`), and the
+30 s window in which a neighbour's init counts as the answer to our reset
+(clock stepping back expires it, never wedges it).
+
+`run_cfallback.sh` pins `FlexNet_CFallbackWanted()`: only a plain connect
+(service -1, no spy) with a user waiting and a FlexNet route is retried
+over FlexNet after NET/ROM fails.
+
+`run_sabm_collision.sh` pins `FlexNet_AcceptSabmCollision()`: only L2
+state 2 with no circuit on a FlexNet neighbour takes the crossing SABM as
+the connection; a user's downlink connect and every other state keep
+stock behaviour.
+
+The live counterpart of all three is `research/v2.12_2026-12-08/` with
+`tools/fake_l2_peer.py`.

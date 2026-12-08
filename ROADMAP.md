@@ -1,6 +1,6 @@
 # Roadmap
 
-**Current release: v2.11.7** (LinBPQ 6.0.26.1). What has shipped is in
+**Current release: v2.12.0** (LinBPQ 6.0.26.1). What has shipped is in
 [RELEASE_NOTES.md](RELEASE_NOTES.md).
 
 The node is a correct FlexNet participant and, when configured to, a
@@ -11,15 +11,7 @@ without a restart, and settling the remaining interoperability
 questions. Features are taken from the (X)Net 1.38 manual where (X)Net
 documents them; section numbers below refer to that manual.
 
-## Next: v2.12 — routing reset and connect fallback
-
-| Item | What | Notes |
-|---|---|---|
-| **FlexNet routing reset** | Send it on demand with a sysop command (`FLRESET <call>`): an init on the live session, then accept the neighbour's full table | Wire format captured (PROTOCOL_SPEC §5.3.8). Receiving it already works: it is answered as a peer re-init (§5.3.7) |
-| **`C` over the better of NET/ROM and FlexNet** | A callsign in both tables is connected over NET/ROM only; a dead NET/ROM path makes it unreachable although FlexNet works (README *Known limitations*, seen live in the v2.6.0 QA pass). (X)Net connects over the better of the two (§4.1.2). First step: retry over FlexNet when the NET/ROM connect fails; then compare the two costs | NET/ROM quality and FlexNet link time are different units, so the comparison needs a defined conversion |
-| **Recover a link left half-open by a SABM collision** | After a neighbour restart, LinBPQ can answer the neighbour's SABM with UA while its own link waits in the connecting state, discarding traffic until the neighbour times out (~80 s seen) | Stock LinBPQ L2 behaviour; v2.6.2 fixed only the FlexNet init that followed, not the L2 state |
-
-## v2.13 — links and table sizes without rebuilding or restarting
+## Next: v2.13 — links and table sizes without rebuilding or restarting
 
 | Item | What | Notes |
 |---|---|---|
@@ -30,6 +22,8 @@ documents them; section numbers below refer to that manual.
 
 | Item | Why | Trigger |
 |---|---|---|
+| **`C` chooses NET/ROM or FlexNet by cost** | Today NET/ROM is tried first and FlexNet only after it fails, so a slow working NET/ROM path wins and a dead one costs the user the NET/ROM retry time | A defined conversion between NET/ROM quality and FlexNet link time |
+| **Half-open link after our own restart** | A neighbour that kept its link up while the node restarted (seen with WAMPES) can stay connected on its side while the node has no link, until the neighbour gives up | A capture of what the neighbour sends meanwhile |
 | **Per-hop acknowledgement** of forwarded sessions, as (X)Net does | Users through the node would no longer pay the whole path's round trip in every retry timer | Needs a capture of frame loss through an (X)Net path first |
 | Verify NET/ROM L4 (CREQ) transit towards LinBPQ FlexNet peers | Implemented since v2.2 under `FLEXNETTRANSIT` (L4 envelopes addressed to a destination behind a FlexNet neighbour are forwarded at L2), but never exercised live: (X)Net and PC/Flexnet do not use it | A pair of LinBPQ nodes that route NET/ROM through a FlexNet hop |
 | Built-in rotation of `/tmp/flexnet_axudp.log` | Debug builds grow the log without limit; logrotate `copytruncate` covers it on Linux (README *Build*), but Windows has no logrotate. Release builds never open the log, and the v2.11 route-event log reduces the need for debug builds | An operator who needs to run a debug build on Windows for long periods |
@@ -55,6 +49,15 @@ None of them blocks interoperation; the v2.11 capture session targets
 §14.6.
 
 ## Done
+
+### v2.12 — routing reset and connect fallback
+
+Shipped in v2.12.0; see [RELEASE_NOTES.md](RELEASE_NOTES.md):
+`FLRESET` (init, keepalive and the whole table at once — (X)Net and
+WAMPES were seen not to answer an init on a live link with one, PROTOCOL_SPEC
+§5.3.9), `FLEXNETCFALLBACK` (a failed NET/ROM `C` is retried over
+FlexNet; choosing by cost is under *Later*), and recovery from a SABM
+collision on links the node opens itself.
 
 ### v2.11.2 — replies on a user's FlexNet connect
 

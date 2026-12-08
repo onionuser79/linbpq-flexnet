@@ -1426,6 +1426,24 @@ VOID L2LINKACTIVE(struct _LINKTABLE * LINK, struct PORTCONTROL * PORT, MESSAGE *
 		//	CONDITION 4, AND JUST RESEND THE UA
 
 
+		//	linbpq-flexnet v2.12: a SABM collision on a FlexNet link we
+		//	are opening. The neighbour's SABM crossed ours; answering
+		//	it with UA and staying in state 2 leaves the neighbour
+		//	connected and us discarding its traffic until one side
+		//	times out (83 s seen after a neighbour restart). With no
+		//	circuit waiting on the link, take the neighbour's SABM as
+		//	the connection.
+
+		if (FlexNet_AcceptSabmCollision(LINK->L2STATE,
+				LINK->CIRCUITPOINTER != 0,
+				FlexNet_IsPeerFlexNetMapped(LINK->LINKCALL, PORT->PORTNUMBER)))
+		{
+			FlexNet_Log("L2: SABM collision on port %d - neighbour's SABM "
+				"taken as the connection", PORT->PORTNUMBER);
+			L2SABM(LINK, PORT, Buffer, ADJBUFFER, MSGFLAG);
+			return;
+		}
+
 		if (LINK->SESSACTIVE == 0)			// RESET OF ACTIVE CIRCUIT?
 		{
 			L2SENDUA(PORT, Buffer, ADJBUFFER);			// No, so repeat UA
