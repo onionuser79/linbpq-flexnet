@@ -518,6 +518,12 @@ Three compile-time switches, and the way to set them is not obvious:
   state 2 + no circuit + FlexNet peer → `L2SABM`. Live harness:
   `tools/fake_l2_peer.py` (collide + NET/ROM blackhole on one UDP port);
   evidence `research/v2.12_2026-12-08/LIVE_TEST.md`.
+- **v2.12.1 split horizon (2026-12-21)**: `flex_advertise_check` used to block a
+  dest to any peer that ever reported it (`flex_learned_has`), so -4 never
+  gave -14 IQ2LB 4-5 (19 via RF) and -14 sat at 2002 on its `+` backup link.
+  Now `flex_split_horizon_lets_through()`: offer when `2*expected < peer_rtt`,
+  or the peer withdrew (infinity) after we told it. `expected <= 0` (cost-0
+  withdrawal) never passes. Unit: `tools/unit/run_split_horizon.sh` (31).
 - `ConvFromAX25()` writes **more than 10 chars**. Normalised-callsign buffers
   are `char buf[20]`, never `char buf[FLEXNET_MAX_CALLSIGN]` — a real overflow
   was fixed from getting this wrong.
@@ -526,7 +532,7 @@ Three compile-time switches, and the way to set them is not obvious:
 
 Two constants at the top of `FlexNetCode.c`:
 
-- `FLEXNET_VERSION_STR` (currently `"v2.12.0"`) — user-facing, shown by `V`.
+- `FLEXNET_VERSION_STR` (currently `"v2.12.1"`) — user-facing, shown by `V`.
   Bump every release, **including version-string-only releases**: the string
   tracks the upstream baseline even when nothing functional changed.
 - `FLEXNET_VERSION_PROTO` (currently `"linbpq-1.9"`) — wire-visible identity in

@@ -1,6 +1,6 @@
 # Roadmap
 
-**Current release: v2.12.0** (LinBPQ 6.0.26.1). What has shipped is in
+**Current release: v2.12.1** (LinBPQ 6.0.26.7). What has shipped is in
 [RELEASE_NOTES.md](RELEASE_NOTES.md).
 
 The node is a correct FlexNet participant and, when configured to, a
@@ -26,7 +26,6 @@ documents them; section numbers below refer to that manual.
 | **Half-open link after our own restart** | A neighbour that kept its link up while the node restarted (seen with WAMPES) can stay connected on its side while the node has no link, until the neighbour gives up | A capture of what the neighbour sends meanwhile |
 | **Per-hop acknowledgement** of forwarded sessions, as (X)Net does | Users through the node would no longer pay the whole path's round trip in every retry timer | Needs a capture of frame loss through an (X)Net path first |
 | Verify NET/ROM L4 (CREQ) transit towards LinBPQ FlexNet peers | Implemented since v2.2 under `FLEXNETTRANSIT` (L4 envelopes addressed to a destination behind a FlexNet neighbour are forwarded at L2), but never exercised live: (X)Net and PC/Flexnet do not use it | A pair of LinBPQ nodes that route NET/ROM through a FlexNet hop |
-| **INP3 RTT from a non-BPQ neighbour used as a printf format** (upstream `BPQINP3.c` `ProcessRTTMsg`: `Debugprintf(RTTMsg->SWVERSION)`) | The neighbour's RTT text is passed as the format string and is not NUL-terminated; a `%` in it or in leftover buffer bytes crashes the node. It killed BPQ32 IW2OHX-15 about once a day with (X)Net IW2OHX-14 as INP3 neighbour (fixed there 2026-12-19 by a DLL patch, see iw2ohx-bpq-ops `bpq32-inp3-patch/`). Not reachable today: no LinBPQ node runs INP3 with an (X)Net/XRouter neighbour. One-line fix: `Debugprintf("INP3 RTT from non-BPQ node: %.10s", RTTMsg->SWVERSION)`, also report upstream | **Before** INP3 is enabled on any LinBPQ node (-13, IR2UFV, -4) towards a non-BPQ neighbour, or when G8BPQ fixes it upstream |
 | Built-in rotation of `/tmp/flexnet_axudp.log` | Debug builds grow the log without limit; logrotate `copytruncate` covers it on Linux (README *Build*), but Windows has no logrotate. Release builds never open the log, and the v2.11 route-event log reduces the need for debug builds | An operator who needs to run a debug build on Windows for long periods |
 
 ## Considered and not planned
