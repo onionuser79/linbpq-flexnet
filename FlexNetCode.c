@@ -50,7 +50,7 @@
  * FlexNetVersion below has external linkage so Cmd.c can refer to it
  * without including this file.
  */
-#define FLEXNET_VERSION_STR   "v2.12.0"
+#define FLEXNET_VERSION_STR   "v2.12.1"
 #define FLEXNET_VERSION_PROTO "linbpq-1.9"
 
 const char FlexNetVersion[] = FLEXNET_VERSION_STR;
@@ -9651,6 +9651,56 @@ static BOOL flex_learned_has(int peer_idx, const char * dest_call,
     return FALSE;
 }
 
+/* The cost this peer itself reported for the destination (raw, as
+ * learned[] keeps it), or -1 when it never reported one. Keyed exactly
+ * as flex_learned_has(). */
+static int flex_learned_rtt(int peer_idx, const char * dest_call,
+                            int ssid_lo, int ssid_hi)
+{
+    if (peer_idx < 0 || peer_idx >= FLEXNET_MAX_SESSIONS) return -1;
+    if (!dest_call || !dest_call[0]) return -1;
+
+    const struct FLEXNET_LEARNED_STATE * st = &FlexNetLearned[peer_idx];
+    for (int ri = 0; ri < st->count; ri++)
+    {
+        const struct FLEXNET_LEARNED_ROUTE * lr = &st->routes[ri];
+        if (lr->ssid_lo != ssid_lo || lr->ssid_hi != ssid_hi) continue;
+        if (strncmp(lr->dest_call, dest_call, FLEXNET_MAX_CALLSIGN) == 0)
+            return lr->rtt_at_neighbour;
+    }
+    return -1;
+}
+
+/* v2.12.1 — may a destination go back to the peer that taught it?
+ *
+ * The destination-level split horizon blocks it whenever the peer ever
+ * reported the destination, because a third peer echoing the peer's own
+ * route is otherwise offered straight back. An echo of the peer's route
+ * cannot cost less than the peer's own report, so a route of ours that
+ * costs under half of it is a different path, and withholding it strands
+ * the peer on its worse one. Observed 2026-12-21: a peer reached a
+ * destination only over a penalised backup link (reported 2589) while
+ * our route cost 19, and the old rule never let the 19 out.
+ *
+ * Once we have offered such a route, a withdrawal from the peer keeps it
+ * flowing: a distance-vector neighbour that moves its next hop to us
+ * stops offering the destination to us, and retracting at that point
+ * would send it back to the bad path and start a flap.
+ *
+ * @param expected     the cost we would offer the peer
+ * @param peer_rtt     what the peer reported (flex_learned_rtt), -1 = none
+ * @param told_before  we already hold a finite offer to this peer
+ * @return TRUE to offer despite split horizon, FALSE to apply it.
+ */
+static BOOL flex_split_horizon_lets_through(int expected, int peer_rtt,
+                                            BOOL told_before)
+{
+    if (peer_rtt < 0) return FALSE;
+    if (expected <= 0 || expected >= FLEXNET_RTT_INFINITY) return FALSE;
+    if (peer_rtt >= FLEXNET_RTT_INFINITY) return told_before;
+    return 2 * expected < peer_rtt;
+}
+
 /* v2.2.2 — may a compact record go to this peer right now?
  *
  * 0 once the peer has closed its '3+' exchange: PC/Flexnet accepts at
@@ -9748,9 +9798,17 @@ static void flex_advertise_check(int peer_idx, const char * dest_call,
      * Retract once if we already advertised it, then stop for good;
      * leaving a stale finite route behind would be the loop we are
      * closing. Same shape as the GA scope gate below.
+     *
+     * Exception (v2.12.1): a route of ours far cheaper than the peer's
+     * own report is not an echo — flex_split_horizon_lets_through().
      */
     if (flex_learned_has(peer_idx, dest_call, ssid_lo, ssid_hi) &&
-        !flex_dest_is_our_peer(dest_call, ssid_lo, ssid_hi))
+        !flex_dest_is_our_peer(dest_call, ssid_lo, ssid_hi) &&
+        !flex_split_horizon_lets_through(
+            expected,
+            flex_learned_rtt(peer_idx, dest_call, ssid_lo, ssid_hi),
+            adv && adv->last_advertised_rtt >= 0 &&
+            adv->last_advertised_rtt < FLEXNET_RTT_INFINITY))
     {
         BOOL told_before = (adv && adv->last_advertised_rtt >= 0 &&
                             adv->last_advertised_rtt < FLEXNET_RTT_INFINITY);

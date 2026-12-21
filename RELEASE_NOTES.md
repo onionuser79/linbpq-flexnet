@@ -7,6 +7,7 @@ command details are in [README.md](README.md); protocol details in
 
 | Version | Date | LinBPQ base | Highlights |
 |---|---|---|---|
+| [2.12.1](#v2121--2026-12-21) | 2026-12-21 | 6.0.26.7 | Split horizon lets a much cheaper route through; upstream rebase |
 | [2.12.0](#v2120--2026-12-08) | 2026-12-08 | 6.0.26.1 | `FLRESET`, `C` falls back to FlexNet, SABM collision recovery |
 | [2.12.0-rc1](#v2120-rc1--2026-12-08) | 2026-12-08 | 6.0.26.1 | `FLRESET`, `C` falls back to FlexNet, SABM collision recovery (release candidate) |
 | [2.11.7](#v2117--2026-11-26) | 2026-11-26 | 6.0.26.1 | Monitor decodes FlexNet frames; undecoded PIDs no longer drop their payload |
@@ -48,6 +49,37 @@ command details are in [README.md](README.md); protocol details in
 | [1.x](#v1x--2026-04-12--2026-05-15) | 2026-04 → 05 | 6.0.25.x | Development series |
 
 ---
+
+## v2.12.1 — 2026-12-21
+
+**A neighbour gets our route when it is far cheaper than its own, and
+rebased onto LinBPQ 6.0.26.7.**
+
+- **Split horizon no longer blocks a much better route.** Until now the
+  node never offered a destination to a neighbour that had itself ever
+  reported that destination, so a neighbour that reached it only over an
+  expensive backup link kept that cost while the node had a far cheaper
+  one. Observed on a live network: a destination at cost 19 through a
+  direct RF neighbour, while the hub neighbour stayed at about 2000 over
+  its backup link and never heard the cheap route. The route is now
+  offered when the node's cost is less than half of what the neighbour
+  reported (a route that cheap cannot be the neighbour's own report
+  coming back), or when the neighbour has withdrawn a destination the
+  node had already offered it. Routes learned from a neighbour are still
+  not echoed back to it at the neighbour's own cost.
+- **Rebased onto LinBPQ 6.0.26.7.** Upstream changes picked up with the
+  rebase include: INP3 no longer passes a non-BPQ neighbour's RTT
+  version text as a format string (the crash listed on the roadmap since
+  v2.12.0 is gone upstream), the web server bounds the URL it keeps for
+  a session, and the makefile links `-lexecinfo` on FreeBSD. Upstream's
+  new BBS session control is part of the mail server and not built into
+  LinBPQ here. The `REBOOT` crash test is still removed from the
+  overlay, so `REBOOT` reboots.
+
+**Upgrade:** no configuration change.
+
+**Wire:** no new frames. A neighbour may now receive route records for
+destinations it previously never got from this node.
 
 ## v2.12.0 — 2026-12-08
 
