@@ -4824,6 +4824,8 @@ static void flex_link_opts_poll(time_t now)
     }
 }
 
+static void flex_flink_purge_poll(time_t now);
+
 void FlexNet_Timer(void)
 {
     time_t now = time(NULL);
@@ -4834,6 +4836,7 @@ void FlexNet_Timer(void)
     FlexNet_Init();
     flex_port_links_keep(now);
     flex_link_opts_poll(now);
+    flex_flink_purge_poll(now);
     flex_stat_sample(now);
 
     /* v2.x #1 — on-disk path cache: one-shot load on first tick,
@@ -8814,6 +8817,8 @@ static void flex_flink_apply_opts(void)
     flex_link_opts_poll(time(NULL));
 }
 
+static void flex_flink_purge_forget(int port, const char * call);
+
 static char * flex_flink_add(TRANSPORTENTRY * Session, char * Bufferptr,
                              const struct FLEX_FLINK_ARGS * a)
 {
@@ -8823,6 +8828,7 @@ static char * flex_flink_add(TRANSPORTENTRY * Session, char * Bufferptr,
 
     if (axip)
     {
+        flex_flink_purge_forget(a->port, a->call);   /* a re-ADD revives it */
         int rc = FlexNet_AXIPMapAdd(a->port, a->call, a->host, a->udp, a->opts);
         if (rc == -3)
             return Cmdprintf(Session, Bufferptr, "%s has no MAP entry on port "
@@ -8914,6 +8920,73 @@ static char * flex_flink_add(TRANSPORTENTRY * Session, char * Bufferptr,
         "FLEXNETLINK=%s %s\r", a->port, a->call, o);
 }
 
+/* AXUDP entries FLINK DEL left dying (bpqaxip.c): freed once no link of
+   ours to the station is left, so the DISC and its retries still reach
+   it. Not before PURGE_MIN, so frames already queued leave first; a link
+   of ours still there after PURGE_MAX is cut. A station a user still has
+   a circuit with keeps its address until that link is gone. */
+#define FLEX_FLINK_PURGE_SLOTS   16
+#define FLEX_FLINK_PURGE_MIN      2   /* s */
+#define FLEX_FLINK_PURGE_MAX    180   /* s */
+
+struct FLEX_FLINK_PURGE
+{
+    int    port;
+    char   call[12];
+    time_t since;
+};
+static struct FLEX_FLINK_PURGE g_flink_purge[FLEX_FLINK_PURGE_SLOTS];
+static int g_flink_purge_n = 0;
+
+static void flex_flink_purge_drop(int i)
+{
+    (void)FlexNet_AXIPMapPurge(g_flink_purge[i].port, g_flink_purge[i].call);
+    memmove(&g_flink_purge[i], &g_flink_purge[i + 1],
+            sizeof(g_flink_purge[0]) * (size_t)(g_flink_purge_n - i - 1));
+    g_flink_purge_n--;
+}
+
+static void flex_flink_purge_forget(int port, const char * call)
+{
+    for (int i = 0; i < g_flink_purge_n; i++)
+        if (g_flink_purge[i].port == port && strcmp(g_flink_purge[i].call, call) == 0)
+        {
+            memmove(&g_flink_purge[i], &g_flink_purge[i + 1],
+                    sizeof(g_flink_purge[0]) * (size_t)(g_flink_purge_n - i - 1));
+            g_flink_purge_n--;
+            return;
+        }
+}
+
+static void flex_flink_purge_add(int port, const char * call, time_t now)
+{
+    if (g_flink_purge_n >= FLEX_FLINK_PURGE_SLOTS)
+        flex_flink_purge_drop(0);               /* oldest goes now */
+    struct FLEX_FLINK_PURGE * p = &g_flink_purge[g_flink_purge_n++];
+    p->port = port;
+    snprintf(p->call, sizeof(p->call), "%s", call);
+    p->since = now;
+}
+
+static void flex_flink_purge_poll(time_t now)
+{
+    for (int i = 0; i < g_flink_purge_n; )
+    {
+        struct FLEX_FLINK_PURGE * p = &g_flink_purge[i];
+        if (now - p->since < FLEX_FLINK_PURGE_MIN) { i++; continue; }
+
+        UCHAR ax[7];
+        struct _LINKTABLE * L = NULL;
+        BOOL live = ConvToAX25((unsigned char *)p->call, ax) &&
+                    FindLink(ax, (UCHAR *)MYCALL, p->port, &L) && L &&
+                    L->L2STATE != 0;
+        if (live && L->CIRCUITPOINTER != NULL) { i++; continue; }
+        if (live && now - p->since < FLEX_FLINK_PURGE_MAX) { i++; continue; }
+        if (live) CLEAROUTLINK(L);
+        flex_flink_purge_drop(i);
+    }
+}
+
 static char * flex_flink_del(TRANSPORTENTRY * Session, char * Bufferptr,
                              const struct FLEX_FLINK_ARGS * a)
 {
@@ -8932,6 +9005,7 @@ static char * flex_flink_del(TRANSPORTENTRY * Session, char * Bufferptr,
 
     int rc = FlexNet_AXIPMapDel(a->port, a->call);
     if (rc >= 0) removed = TRUE;
+    if (rc == 0) flex_flink_purge_add(a->port, a->call, time(NULL));
     if (!removed)
         return Cmdprintf(Session, Bufferptr,
                          "No FlexNet link to %s on port %d.\r",
@@ -8946,11 +9020,10 @@ static char * flex_flink_del(TRANSPORTENTRY * Session, char * Bufferptr,
         FlexNet_CloseSession(FlexNetSessions[si].LINK);
     }
 
-    /* Then the L2 link itself, whether or not a session sat on it. One
-       still being opened (the keeper's SABM run, 2026-12-23 rc1) must go
-       too: with its MAP entry gone, AXIP sends the retries to the first
-       other F-flagged neighbour. A link with a circuit is a user's or
-       NET/ROM's, not ours. */
+    /* Then the L2 link itself, whether or not a session sat on it: a DISC
+       for a connected one, and one still being opened (the keeper's SABM
+       run) is abandoned rather than left retrying. A link with a circuit
+       is a user's or NET/ROM's, not ours. */
     UCHAR ax[7];
     struct _LINKTABLE * L = NULL;
     BOOL l2_closed = FALSE;

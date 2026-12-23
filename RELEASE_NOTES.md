@@ -65,7 +65,8 @@ and the table sizes are set in `bpq32.cfg`.**
   on an existing link changes its options at once without dropping the
   link. `DEL` withdraws what was learned from the neighbour, closes the
   link and removes it; a `MAP` entry from `bpq32.cfg` loses only its `F`
-  flag. Changes are not saved; each reply prints the `bpq32.cfg` line
+  flag. The station's address is kept until the link has closed, so the
+  disconnect reaches it. Changes are not saved; each reply prints the `bpq32.cfg` line
   that makes it permanent.
 - **Table sizes**: `FLEXNETMAXLINKS` (default 8), `FLEXNETMAXDESTS`
   (2000), `FLEXNETMAXROUTES` (256 per neighbour, learned and advertised)

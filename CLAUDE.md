@@ -540,9 +540,16 @@ Three compile-time switches, and the way to set them is not obvious:
   (`FlexNet_AXIPMapAdd/Del/Get`). The resolver thread walks `arp_table[]`
   without a lock, so DEL never moves entries: a runtime entry becomes a
   `FlexNetFree` slot (zero callsign) reused by the next ADD; a cfg entry only
-  loses F. **DEL must also drop a pending L2 link** (keeper SABM run): with
-  the MAP gone, AXIP's "no ARP match → first F neighbour" fallback sent the
-  SABMs to -14 (found live on rc1). BPQ upper-cases the command line, so host
+  loses F. AXIP sends a frame for a call with no MAP entry to the **first F
+  neighbour** ("no ARP match → fallback"), so the entry must outlive the
+  link: **DEL must also drop a pending L2 link** (keeper SABM run went to -14,
+  found live on rc1), and a runtime entry is only marked `FlexNetDying` (F
+  off, address kept) so the DISC and its retries reach the station; the
+  `g_flink_purge[]` list, polled from `FlexNet_Timer`, frees the slot
+  (`FlexNet_AXIPMapPurge`) once no link of ours to it is left (≥2 s, cut
+  after 180 s; one carrying a user circuit waits). A re-ADD revives it. The
+  first v2.13.0 build freed the slot at once and its DISC went to -14
+  (found in the post-deploy test, 2026-12-23). BPQ upper-cases the command line, so host
   names arrive upper-case (harmless for DNS).
 - `ConvFromAX25()` writes **more than 10 chars**. Normalised-callsign buffers
   are `char buf[20]`, never `char buf[FLEXNET_MAX_CALLSIGN]` — a real overflow

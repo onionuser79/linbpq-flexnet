@@ -3532,11 +3532,13 @@ int FlexNet_PeerLinkOpts(unsigned char * peer_axcall, int bpq_port)
 /* ── v2.13 runtime FlexNet links (FLINK ADD / DEL / list) ──────────────
  *
  * The resolver thread walks arp_table[] up to arp_table_len without a
- * lock, so entries are never moved: DEL of an entry FLINK added turns it
- * into a free slot (no callsign, nothing to resolve) that the next ADD
- * reuses, and DEL of an entry from bpq32.cfg only clears its F flag, so
- * the station stays reachable as plain AXIP. Nothing here is saved to
- * bpq32.cfg.
+ * lock, so entries are never moved: an entry FLINK added is, on DEL,
+ * first left "dying" (no F flag, address kept: the DISC and its retries
+ * still need it — without it AXIP sends them to the first other F
+ * neighbour) and, once the link has closed, purged into a free slot (no
+ * callsign, nothing to resolve) that the next ADD reuses. DEL of an entry
+ * from bpq32.cfg only clears its F flag, so the station stays reachable
+ * as plain AXIP. Nothing here is saved to bpq32.cfg.
  */
 
 static struct AXIPPORTINFO * flex_axip_port(int bpq_port)
@@ -3625,6 +3627,7 @@ int FlexNet_AXIPMapAdd(int bpq_port, const char * call, const char * host,
 		}
 		arp->FlexNetOpts = opts;
 		arp->FlexNetFlag = TRUE;
+		arp->FlexNetDying = FALSE;
 		return 1;
 	}
 
@@ -3653,6 +3656,7 @@ int FlexNet_AXIPMapAdd(int bpq_port, const char * call, const char * host,
 		arp->FlexNetOpts = opts;
 		arp->FlexNetFlag = TRUE;
 		arp->FlexNetRuntime = TRUE;
+		arp->FlexNetDying = FALSE;
 		memcpy(arp->callsign, axcall, 7);
 		arp->FlexNetFree = FALSE;
 		arp->ResolveFlag = TRUE;
@@ -3673,9 +3677,10 @@ int FlexNet_AXIPMapAdd(int bpq_port, const char * call, const char * host,
 
 /* Remove the FlexNet link to `call` from AXIP port bpq_port.
  *
- * @return 0 an entry FLINK had added was removed, 1 an entry from
- *         bpq32.cfg lost its F flag and stays as plain AXIP, -1 not an
- *         AXIP port, -2 not a callsign, -3 no F-flagged entry
+ * @return 0 an entry FLINK had added is now dying: call
+ *         FlexNet_AXIPMapPurge() once its L2 link has closed; 1 an entry
+ *         from bpq32.cfg lost its F flag and stays as plain AXIP; -1 not
+ *         an AXIP port, -2 not a callsign, -3 no F-flagged entry
  */
 int FlexNet_AXIPMapDel(int bpq_port, const char * call)
 {
@@ -3692,13 +3697,34 @@ int FlexNet_AXIPMapDel(int bpq_port, const char * call)
 	arp->FlexNetFlag = FALSE;
 	arp->FlexNetOpts = 0;
 	if (!arp->FlexNetRuntime) return 1;
+	arp->FlexNetDying = TRUE;
+	return 0;
+}
+
+/* Free the slot of a dying entry (see FlexNet_AXIPMapDel).
+ *
+ * @return 1 purged, 0 nothing to purge (re-added meanwhile, or gone),
+ *         -1 not an AXIP port, -2 not a callsign
+ */
+int FlexNet_AXIPMapPurge(int bpq_port, const char * call)
+{
+	struct AXIPPORTINFO * PORT = flex_axip_port(bpq_port);
+	UCHAR axcall[7];
+	int calllen = 0;
+	struct arp_table_entry * arp;
+
+	if (!PORT) return -1;
+	if (!convtoax25((UCHAR *)call, axcall, &calllen)) return -2;
+	arp = flex_axip_find(PORT, axcall);
+	if (!arp || !arp->FlexNetDying || arp->FlexNetFlag) return 0;
 
 	arp->ResolveFlag = FALSE;
 	arp->FlexNetFree = TRUE;
+	arp->FlexNetDying = FALSE;
 	arp->FlexNetRuntime = FALSE;
 	memset(arp->callsign, 0, sizeof(arp->callsign));
 	arp->keepalive = arp->keepaliveinit = 0;
-	return 0;
+	return 1;
 }
 
 /* The idx-th F-flagged MAP entry of AXIP port bpq_port, for FLINK's list.

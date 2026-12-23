@@ -1174,6 +1174,11 @@ added by `FLINK`. `State` = `up` (FlexNet session established), `setup`
 the neighbour. `(unresolved)` after an address means the name has not
 been resolved yet.
 
+`DEL` closes the link before it forgets the station's address, so the
+disconnect reaches the neighbour; the address of a link added with
+`FLINK` is kept until the link has closed (at most three minutes), and an
+`ADD` in the meantime brings the entry back.
+
 **On an AXUDP port**, `ADD` creates a `MAP` entry with the `F` flag:
 
 ```

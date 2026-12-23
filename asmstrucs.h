@@ -1470,6 +1470,7 @@ struct arp_table_entry
 	int  FlexNetOpts;			// v2.4 per-link routing options (F suffix), FLEX_LOPT_* bits
 	BOOL FlexNetRuntime;		// v2.13 added by FLINK ADD, not from bpq32.cfg
 	BOOL FlexNetFree;			// v2.13 removed by FLINK DEL: slot kept (the resolver thread walks the table), reused by the next ADD
+	BOOL FlexNetDying;			// v2.13 FLINK DEL done, F cleared, address kept until the L2 link has closed (FlexNet_AXIPMapPurge)
 };
 
 
@@ -1670,6 +1671,7 @@ struct FLEX_MAP_INFO
 int  FlexNet_AXIPMapAdd(int bpq_port, const char * call, const char * host,
                         int udp, int opts);
 int  FlexNet_AXIPMapDel(int bpq_port, const char * call);
+int  FlexNet_AXIPMapPurge(int bpq_port, const char * call);
 int  FlexNet_AXIPMapGet(int bpq_port, int idx, struct FLEX_MAP_INFO * out);
 int  FlexNet_ParseLinkOpts(const char * suffix, int * opts_out);
 /* FlexNet L2 forwarding: rewrite the digi chain of a frame that lists us
