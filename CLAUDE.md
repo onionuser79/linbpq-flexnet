@@ -379,7 +379,8 @@ Three compile-time switches, and the way to set them is not obvious:
   by RFC §15 Q4 design, not chatter: `advertised[] full`, v2.3's
   `WARNING local call … NOT advertised` and `WARNING BBS=0`, and v2.4's
   `MAP … unknown link option` (in `bpqaxip.c`) and v2.5's `port %d: %s`
-  (`flex_port_warn`, every KISS-config complaint). Deploy gates use `≤ 5`. `/tmp/flexnet_axudp.log`
+  (`flex_port_warn`, every KISS-config complaint). v2.13 adds a sixth,
+  `flex_cfg_warn` (table-size directives, out-of-memory). Deploy gates use `≤ 6`. `/tmp/flexnet_axudp.log`
   also survives in `.rodata` on a silent build — `flexlog_open()` is still
   compiled, but `FlexNet_Log()` returns on `!FLEXNET_DEBUG` before calling
   it, so the file is never opened. Do *not* grep for `FlexNet_Info`: it is a
@@ -524,6 +525,25 @@ Three compile-time switches, and the way to set them is not obvious:
   Now `flex_split_horizon_lets_through()`: offer when `2*expected < peer_rtt`,
   or the peer withdrew (infinity) after we told it. `expected <= 0` (cost-0
   withdrawal) never passes. Unit: `tools/unit/run_split_horizon.sh` (31).
+- **v2.13 (2026-12-23) — tables are heap, sized at start-up.**
+  `FlexNetSessions`, `FlexNetDests`, `FlexNetLearned`, `FlexNetAdvertised`,
+  `FlexNetL2Transit` and the per-session parallel arrays (`g_link_opts`,
+  `g_ka_echo_at`, `g_reap_bad_since`, `g_nbr_entered`, `g_reset_tx`) are
+  pointers set by `flex_tables_alloc()` in `FlexNet_Init`; the limits are
+  `g_flex_max_sessions/dests/routes/circuits` and are **0 until then**, so an
+  entry point running before init sees empty, full tables. Never `memset` a
+  learned/advertised state struct: `routes`/`advs` point into one shared block
+  — use `flex_learned_clear()` / `flex_adv_clear()`; adoption swaps structs.
+  Never `sizeof()` a table. Unit tests that declare these arrays need
+  `g_flex_max_*` (`unit_learned_store.h` binds learned storage).
+  `FLINK` (`FlexNet_CmdLink`): AXUDP side in `bpqaxip.c`
+  (`FlexNet_AXIPMapAdd/Del/Get`). The resolver thread walks `arp_table[]`
+  without a lock, so DEL never moves entries: a runtime entry becomes a
+  `FlexNetFree` slot (zero callsign) reused by the next ADD; a cfg entry only
+  loses F. **DEL must also drop a pending L2 link** (keeper SABM run): with
+  the MAP gone, AXIP's "no ARP match → first F neighbour" fallback sent the
+  SABMs to -14 (found live on rc1). BPQ upper-cases the command line, so host
+  names arrive upper-case (harmless for DNS).
 - `ConvFromAX25()` writes **more than 10 chars**. Normalised-callsign buffers
   are `char buf[20]`, never `char buf[FLEXNET_MAX_CALLSIGN]` — a real overflow
   was fixed from getting this wrong.
@@ -532,7 +552,7 @@ Three compile-time switches, and the way to set them is not obvious:
 
 Two constants at the top of `FlexNetCode.c`:
 
-- `FLEXNET_VERSION_STR` (currently `"v2.12.1"`) — user-facing, shown by `V`.
+- `FLEXNET_VERSION_STR` (currently `"v2.13.0"`) — user-facing, shown by `V`.
   Bump every release, **including version-string-only releases**: the string
   tracks the upstream baseline even when nothing functional changed.
 - `FLEXNET_VERSION_PROTO` (currently `"linbpq-1.9"`) — wire-visible identity in

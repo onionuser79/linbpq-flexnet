@@ -5043,6 +5043,7 @@ struct CMDX COMMANDS[] =
 	"FLEXPROBE   ",5,FlexNet_CmdProbe,0,
 	"FLOG        ",4,FlexNet_CmdLog,0,
 	"FLRESET     ",7,FlexNet_CmdReset,0,
+	"FLINK       ",5,FlexNet_CmdLink,0,
 	"PASSWORD    ", 8, PWDCMD, 0,
 
 	"************", 12, APPLCMD, 0,

@@ -7,6 +7,7 @@ command details are in [README.md](README.md); protocol details in
 
 | Version | Date | LinBPQ base | Highlights |
 |---|---|---|---|
+| [2.13.0](#v2130--2026-12-23) | 2026-12-23 | 6.0.26.7 | `FLINK`: FlexNet links added and removed at runtime; table sizes set in `bpq32.cfg` |
 | [2.12.1](#v2121--2026-12-21) | 2026-12-21 | 6.0.26.7 | Split horizon lets a much cheaper route through; upstream rebase |
 | [2.12.0](#v2120--2026-12-08) | 2026-12-08 | 6.0.26.1 | `FLRESET`, `C` falls back to FlexNet, SABM collision recovery |
 | [2.12.0-rc1](#v2120-rc1--2026-12-08) | 2026-12-08 | 6.0.26.1 | `FLRESET`, `C` falls back to FlexNet, SABM collision recovery (release candidate) |
@@ -49,6 +50,35 @@ command details are in [README.md](README.md); protocol details in
 | [1.x](#v1x--2026-04-12--2026-05-15) | 2026-04 → 05 | 6.0.25.x | Development series |
 
 ---
+
+## v2.13.0 — 2026-12-23
+
+**FlexNet links can be added, changed and removed while the node runs,
+and the table sizes are set in `bpq32.cfg`.**
+
+- **`FLINK` (sysop)** lists the FlexNet links, adds one (`FLINK ADD
+  <port> <call> [F<opts>] [<host> <udp-port>] [KEEP]`) and removes one
+  (`FLINK DEL <port> <call>`), as (X)Net's `ro flexnet add/del/list`
+  does, on AXUDP and KISS ports and on the Windows build. On an AXUDP
+  port `ADD` creates or flags the station's `MAP` entry; `KEEP` makes
+  the node open and hold the link itself, as `FLEXNETLINK=` does. `ADD`
+  on an existing link changes its options at once without dropping the
+  link. `DEL` withdraws what was learned from the neighbour, closes the
+  link and removes it; a `MAP` entry from `bpq32.cfg` loses only its `F`
+  flag. Changes are not saved; each reply prints the `bpq32.cfg` line
+  that makes it permanent.
+- **Table sizes**: `FLEXNETMAXLINKS` (default 8), `FLEXNETMAXDESTS`
+  (2000), `FLEXNETMAXROUTES` (256 per neighbour, learned and advertised)
+  and `FLEXNETMAXCIRCUITS` (128). The tables are allocated once at
+  start-up; `FLSTAT` shows the sizes in force as `limit`. Local calls
+  stay at 16, because they share one frame with the node's own record.
+- `FLEXNETLINK=` accepts up to 64 links per node (was 16).
+
+**Upgrade:** no configuration change; without the new directives the
+tables keep their former sizes. A silent build has one more operator
+warning string (`strings linbpq | grep -c 'FlexNet: '` is now 6).
+
+**Wire:** no change.
 
 ## v2.12.1 — 2026-12-21
 

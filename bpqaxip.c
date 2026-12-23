@@ -3528,3 +3528,211 @@ int FlexNet_PeerLinkOpts(unsigned char * peer_axcall, int bpq_port)
 	}
 	return FlexNet_PortLinkOpts(peer_axcall, bpq_port);
 }
+
+/* ── v2.13 runtime FlexNet links (FLINK ADD / DEL / list) ──────────────
+ *
+ * The resolver thread walks arp_table[] up to arp_table_len without a
+ * lock, so entries are never moved: DEL of an entry FLINK added turns it
+ * into a free slot (no callsign, nothing to resolve) that the next ADD
+ * reuses, and DEL of an entry from bpq32.cfg only clears its F flag, so
+ * the station stays reachable as plain AXIP. Nothing here is saved to
+ * bpq32.cfg.
+ */
+
+static struct AXIPPORTINFO * flex_axip_port(int bpq_port)
+{
+	int i;
+	for (i = 1; i <= MAXBPQPORTS; i++)
+	{
+		struct AXIPPORTINFO * PORT = Portlist[i];
+		if (PORT && PORT->Port == bpq_port) return PORT;
+	}
+	return NULL;
+}
+
+static struct arp_table_entry * flex_axip_find(struct AXIPPORTINFO * PORT,
+											   const UCHAR * axcall)
+{
+	int j;
+	for (j = 0; j < PORT->arp_table_len; j++)
+	{
+		struct arp_table_entry * arp = &PORT->arp_table[j];
+		if (arp->FlexNetFree) continue;
+		if (memcmp(arp->callsign, axcall, 6) == 0 &&
+			(arp->callsign[6] & 0x1E) == (axcall[6] & 0x1E))
+			return arp;
+	}
+	return NULL;
+}
+
+/* A numeric IPv4 address is usable at once; anything else (a name, an
+ * IPv6 address) waits for the resolver, woken here. */
+static void flex_axip_address(struct AXIPPORTINFO * PORT,
+							  struct arp_table_entry * arp)
+{
+	unsigned long a = inet_addr((char *)arp->hostname);
+	if (a != INADDR_NONE && strchr((char *)arp->hostname, ':') == NULL)
+	{
+		arp->destaddr.sin_family = AF_INET;
+		arp->destaddr.sin_addr.s_addr = (unsigned int)a;
+		arp->destaddr.sin_port = htons(arp->port);
+		arp->IPv6 = FALSE;
+		arp->error = 0;
+	}
+	if (!PORT->NeedResolver)
+	{
+		PORT->NeedResolver = TRUE;
+		_beginthread(ResolveNames, 0, PORT);
+	}
+	ResolveDelay = 2;
+}
+
+/* Add or update the F-flagged MAP entry of `call` on AXIP port bpq_port.
+ *
+ * @param host  address for a new entry (name or IPv4/IPv6 as in a MAP
+ *              line); NULL or "" to update an existing entry only
+ * @param udp   remote UDP port for a new entry, 1-65535
+ * @param opts  FLEX_LOPT_* bits
+ * @return 0 new entry, 1 existing entry updated (address too when host
+ *         is given), -1 not an AXIP port, -2 not a callsign, -3 a new
+ *         entry needs host and UDP port, -4 table full
+ */
+int FlexNet_AXIPMapAdd(int bpq_port, const char * call, const char * host,
+					   int udp, int opts)
+{
+	struct AXIPPORTINFO * PORT = flex_axip_port(bpq_port);
+	UCHAR axcall[7];
+	int calllen = 0, j;
+	struct arp_table_entry * arp;
+	BOOL have_host = host && host[0];
+
+	if (!PORT) return -1;
+	if (!convtoax25((UCHAR *)call, axcall, &calllen)) return -2;
+
+	arp = flex_axip_find(PORT, axcall);
+	if (arp)
+	{
+		if (have_host)
+		{
+			if (udp <= 0 || udp > 65535) return -3;
+			arp->ResolveFlag = FALSE;
+			snprintf((char *)arp->hostname, sizeof(arp->hostname), "%s", host);
+			arp->port = (unsigned short)udp;
+			arp->SourcePort = udp;
+			arp->error = 0;
+			arp->ResolveFlag = TRUE;
+			flex_axip_address(PORT, arp);
+		}
+		arp->FlexNetOpts = opts;
+		arp->FlexNetFlag = TRUE;
+		return 1;
+	}
+
+	if (!have_host || udp <= 0 || udp > 65535) return -3;
+
+	for (j = 0; j < PORT->arp_table_len; j++)
+		if (PORT->arp_table[j].FlexNetFree) break;
+
+	if (j < PORT->arp_table_len)
+	{
+		/* Reuse a slot DEL left. ResolveFlag last: the resolver thread
+		   may be looking at this slot. */
+		arp = &PORT->arp_table[j];
+		arp->ResolveFlag = FALSE;
+		snprintf((char *)arp->hostname, sizeof(arp->hostname), "%s", host);
+		arp->len = (UCHAR)calllen;
+		arp->port = (unsigned short)udp;
+		arp->SourcePort = udp;
+		arp->keepalive = arp->keepaliveinit = 0;
+		arp->BCFlag = FALSE;
+		arp->AutoAdded = FALSE;
+		arp->TCPMode = 0;
+		arp->noUpdate = 0;
+		arp->replytoSourcePort = 0;
+		arp->error = 0;
+		arp->FlexNetOpts = opts;
+		arp->FlexNetFlag = TRUE;
+		arp->FlexNetRuntime = TRUE;
+		memcpy(arp->callsign, axcall, 7);
+		arp->FlexNetFree = FALSE;
+		arp->ResolveFlag = TRUE;
+	}
+	else
+	{
+		if (!add_arp_entry(PORT, axcall, 0, calllen, udp, (UCHAR *)host, 0,
+						   FALSE, FALSE, 0, udp, FALSE, 0, 0))
+			return -4;
+		arp = &PORT->arp_table[PORT->arp_table_len - 1];
+		arp->FlexNetOpts = opts;
+		arp->FlexNetFlag = TRUE;
+		arp->FlexNetRuntime = TRUE;
+	}
+	flex_axip_address(PORT, arp);
+	return 0;
+}
+
+/* Remove the FlexNet link to `call` from AXIP port bpq_port.
+ *
+ * @return 0 an entry FLINK had added was removed, 1 an entry from
+ *         bpq32.cfg lost its F flag and stays as plain AXIP, -1 not an
+ *         AXIP port, -2 not a callsign, -3 no F-flagged entry
+ */
+int FlexNet_AXIPMapDel(int bpq_port, const char * call)
+{
+	struct AXIPPORTINFO * PORT = flex_axip_port(bpq_port);
+	UCHAR axcall[7];
+	int calllen = 0;
+	struct arp_table_entry * arp;
+
+	if (!PORT) return -1;
+	if (!convtoax25((UCHAR *)call, axcall, &calllen)) return -2;
+	arp = flex_axip_find(PORT, axcall);
+	if (!arp || !arp->FlexNetFlag) return -3;
+
+	arp->FlexNetFlag = FALSE;
+	arp->FlexNetOpts = 0;
+	if (!arp->FlexNetRuntime) return 1;
+
+	arp->ResolveFlag = FALSE;
+	arp->FlexNetFree = TRUE;
+	arp->FlexNetRuntime = FALSE;
+	memset(arp->callsign, 0, sizeof(arp->callsign));
+	arp->keepalive = arp->keepaliveinit = 0;
+	return 0;
+}
+
+/* The idx-th F-flagged MAP entry of AXIP port bpq_port, for FLINK's list.
+ *
+ * @return 1 filled, 0 past the last one, -1 not an AXIP port
+ */
+int FlexNet_AXIPMapGet(int bpq_port, int idx, struct FLEX_MAP_INFO * out)
+{
+	struct AXIPPORTINFO * PORT = flex_axip_port(bpq_port);
+	int j, seen = 0;
+
+	if (!PORT) return -1;
+	for (j = 0; j < PORT->arp_table_len; j++)
+	{
+		struct arp_table_entry * arp = &PORT->arp_table[j];
+		char tmp[20];
+		int k;
+
+		if (arp->FlexNetFree || !arp->FlexNetFlag) continue;
+		if (seen++ != idx) continue;
+
+		memset(out, 0, sizeof(*out));
+		memset(tmp, 0, sizeof(tmp));
+		ConvFromAX25(arp->callsign, (UCHAR *)tmp);
+		for (k = (int)strlen(tmp); k > 0 && tmp[k - 1] == ' '; k--) tmp[k - 1] = 0;
+		snprintf(out->call, sizeof(out->call), "%s", tmp);
+		snprintf(out->host, sizeof(out->host), "%s", (char *)arp->hostname);
+		out->udp = arp->port;
+		out->opts = arp->FlexNetOpts;
+		out->runtime = arp->FlexNetRuntime;
+		out->resolved = arp->error == 0 &&
+			(arp->IPv6 || arp->destaddr.sin_addr.s_addr != 0);
+		return 1;
+	}
+	return 0;
+}
+

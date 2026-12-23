@@ -117,7 +117,7 @@ table explains them. `·` = informational, never part of the verdict.
 | ID | Measures | FAIL when | Why |
 |---|---|---|---|
 | PF-01 | `V` FlexNet version on every LinBPQ node | ≠ `--expect-version` | testing the wrong build is the costliest mistake |
-| PF-02 | `'FlexNet: '` strings in each gw binary | silent > 5, flexdebug ≤ 5 | a `-D` flag change without `clean` silently builds the other flavour |
+| PF-02 | `'FlexNet: '` strings in each gw binary | silent > 6, flexdebug ≤ 6 (6 since v2.13) | a `-D` flag change without `clean` silently builds the other flavour |
 | PF-03 | `DisconnectOnClose=0` (FAIL), `OnlyVer2point0=1` (WARN) in every LinBPQ cfg | missing | 1 s freeze per telnet close; XID costs one teardown per peer per restart |
 | PF-04 · | pollers in gw crontab + macmini LaunchAgents | — | state them with every number |
 | PF-05 | convergence gate | links not up ≥ 900 s within 60 min | principle 2 |

@@ -112,6 +112,7 @@ static void reset(void)
 {
     memset(FlexNetSessions, 0, sizeof(FlexNetSessions));
     memset(FlexNetLearned, 0, sizeof(FlexNetLearned));
+    unit_bind_learned();
     memset(g_link_opts, 0, sizeof(g_link_opts));
     add_session(0, "NODEA", 2);
     add_session(1, "NODEB", 0);

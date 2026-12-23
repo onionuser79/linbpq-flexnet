@@ -26,6 +26,7 @@ typedef int BOOL;
 #include "extracted_split_horizon_types.inc"
 
 struct FLEXNET_LEARNED_STATE FlexNetLearned[FLEXNET_MAX_SESSIONS];
+#include "unit_learned_store.h"
 
 #include "extracted_split_horizon.inc"
 
@@ -106,6 +107,7 @@ static void test_peer_never_reported(void)
 static void test_learned_rtt_lookup(void)
 {
     memset(FlexNetLearned, 0, sizeof(FlexNetLearned));
+    unit_bind_learned();
     learn(1, "IQ2LB", 4, 5, 2589);
     learn(1, "IQ2LB", 0, 3, 12);
     learn(2, "IQ2LB", 4, 5, 19);

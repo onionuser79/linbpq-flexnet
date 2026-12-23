@@ -11,12 +11,9 @@ without a restart, and settling the remaining interoperability
 questions. Features are taken from the (X)Net 1.38 manual where (X)Net
 documents them; section numbers below refer to that manual.
 
-## Next: v2.13 — links and table sizes without rebuilding or restarting
+## Next
 
-| Item | What | Notes |
-|---|---|---|
-| **Add and remove FlexNet links at runtime** | Sysop commands to add, remove and list FlexNet neighbours and their options, on AXUDP and KISS ports, as (X)Net's `ro flexnet add/del/list` (§4.3.24.3). Removes the README limitation that a link change needs a restart | Changes LinBPQ's AXIP MAP table at runtime; must work on the Windows build too |
-| **Configurable table sizes** | Directives for the maximum number of neighbours, destinations, transit circuits and local calls, today fixed at 8, 2000, 128 and 16 (README *Known limitations*), as (X)Net's `PA BOOT destin` (§4.3.14.1) | The 8-neighbour limit is the first a hub reaches. Arrays allocated once at start-up |
+Nothing scheduled; candidates below.
 
 ## Later — candidates, not scheduled
 
@@ -49,6 +46,15 @@ None of them blocks interoperation; the v2.11 capture session targets
 §14.6.
 
 ## Done
+
+### v2.13 — links and table sizes without rebuilding or restarting
+
+Shipped in v2.13.0; see [RELEASE_NOTES.md](RELEASE_NOTES.md): `FLINK`
+adds, changes and removes FlexNet links at runtime on AXUDP and KISS
+ports (not saved to `bpq32.cfg`), and `FLEXNETMAXLINKS`,
+`FLEXNETMAXDESTS`, `FLEXNETMAXROUTES` and `FLEXNETMAXCIRCUITS` set the
+table sizes. Local calls stay at 16: they share one frame with the
+node's own record.
 
 ### v2.12 — routing reset and connect fallback
 

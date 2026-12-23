@@ -9,6 +9,7 @@ U=tools/unit
         struct:FLEXNET_LEARNED_ROUTE struct:FLEXNET_LEARNED_STATE \
         struct:FLEXNET_DEST_ENTRY
     echo 'static struct FLEXNET_LEARNED_STATE FlexNetLearned[FLEXNET_MAX_SESSIONS];'
+    echo '#include "unit_learned_store.h"'
     echo 'static BOOL g_nbr_entered[FLEXNET_MAX_SESSIONS];'
     echo 'static BOOL g_flexnet_transit_enabled = TRUE;'
     echo 'static int flex_dtable_merge(struct FLEXNET_DEST_ENTRY * in, struct FLEXNET_SESSION * sess);'

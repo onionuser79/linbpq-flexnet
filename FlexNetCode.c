@@ -20,6 +20,7 @@
 #include <ctype.h>
 #include <time.h>
 #include <stdint.h>
+#include <stdarg.h>
 #include <errno.h>
 #include <unistd.h>   /* unlink() for the path-cache atomic-rename save */
 
@@ -50,15 +51,38 @@
  * FlexNetVersion below has external linkage so Cmd.c can refer to it
  * without including this file.
  */
-#define FLEXNET_VERSION_STR   "v2.12.1"
+#define FLEXNET_VERSION_STR   "v2.13.0"
 #define FLEXNET_VERSION_PROTO "linbpq-1.9"
 
 const char FlexNetVersion[] = FLEXNET_VERSION_STR;
 
 /* These may not be in the header — define if missing */
-#ifndef FLEXNET_MAX_SESSIONS
-#define FLEXNET_MAX_SESSIONS  8
-#endif
+/* v2.13 — table sizes are chosen at start-up (FLEXNETMAXLINKS,
+   FLEXNETMAXDESTS, FLEXNETMAXROUTES, FLEXNETMAXCIRCUITS) and the tables
+   allocated once by flex_tables_alloc(). Until then every limit below is
+   0, so any entry point that runs before FlexNet_Init() sees empty, full
+   tables instead of unallocated ones. */
+#define FLEXNET_DEF_SESSIONS        8
+#define FLEXNET_DEF_DESTS        2000
+#define FLEXNET_DEF_ROUTES        256    /* learned[] / advertised[] per neighbour */
+#define FLEXNET_DEF_CIRCUITS      128    /* L2 transit circuits */
+#define FLEXNET_CAP_SESSIONS       64
+#define FLEXNET_CAP_DESTS       20000
+#define FLEXNET_CAP_CIRCUITS     2048
+#define FLEXNET_MIN_SESSIONS        1
+#define FLEXNET_MIN_DESTS         100
+#define FLEXNET_MIN_ROUTES         64
+#define FLEXNET_MIN_CIRCUITS       16
+
+int g_flex_max_sessions = 0;
+int g_flex_max_dests    = 0;
+int g_flex_max_routes   = 0;
+int g_flex_max_circuits = 0;
+/* As configured; 0 = directive absent, use the default. */
+static int g_cfg_max_sessions = 0;
+static int g_cfg_max_dests    = 0;
+static int g_cfg_max_routes   = 0;
+static int g_cfg_max_circuits = 0;
 #ifndef FLEXNET_MAX_PATH_HOPS
 #define FLEXNET_MAX_PATH_HOPS 16
 #endif
@@ -66,7 +90,6 @@ const char FlexNetVersion[] = FLEXNET_VERSION_STR;
 #define FLEXNET_MAX_PATH_PROBES    8   /* CE type-6 outstanding probes */
 
 /* v2.2 transit-role constants (RFC_TRANSIT_ROLE_V2.md). */
-#define FLEXNET_MAX_LEARNED_PER_NEIGHBOUR  256
 #define FLEXNET_MAX_TRANSIT_SESSIONS       32
 #define FLEXNET_ADVERT_INTERVAL            120  /* seconds, per Phase 1 */
 #define FLEXNET_TRANSIT_SESSION_TIMEOUT    600  /* seconds, idle reap */
@@ -79,7 +102,6 @@ const char FlexNetVersion[] = FLEXNET_VERSION_STR;
    to each peer family (Phase 2: ~1 record / 50 s to PC/Flexnet) with a
    safety margin, because exceeding a PCF peer's ingestion rate saturates
    its RTT to 4095 and puts it in a state that needs a manual reset. */
-#define FLEXNET_MAX_ADVERTISED_PER_PEER    256
 #define FLEXNET_REFRESH_THRESHOLD_PCT      10   /* relative jitter floor */
 #define FLEXNET_REFRESH_THRESHOLD_ABS      1    /* absolute floor, 100ms ticks */
 #define FLEXNET_BUCKET_REFILL_PCF_S        5    /* 1 record / 5 s to PC/Flexnet */
@@ -441,10 +463,16 @@ extern VOID __cdecl Consoleprintf(const char * format, ...);
 
 /* ── FlexNet globals ─────────────────────────────────────────────────── */
 
-struct FLEXNET_DEST_ENTRY FlexNetDests[FLEXNET_MAX_DESTS];
+struct FLEXNET_DEST_ENTRY * FlexNetDests = NULL;
+/* L2 transit circuits; the struct is defined with its code further down. */
+struct FLEXNET_L2_TRANSIT;
+static struct FLEXNET_L2_TRANSIT * FlexNetL2Transit = NULL;
+static struct FLEXNET_L2_TRANSIT * flex_circuits_calloc(size_t n);
+/* Sort scratch for the D listing, one slot per destination row. */
+static int * g_dest_order = NULL;
 int FlexNetDestCount = 0;
 
-struct FLEXNET_SESSION FlexNetSessions[FLEXNET_MAX_SESSIONS];
+struct FLEXNET_SESSION * FlexNetSessions = NULL;
 int FlexNetSessionCount = 0;
 
 struct FLEXNET_PROBE
@@ -484,7 +512,7 @@ struct FLEXNET_LEARNED_ROUTE
 
 struct FLEXNET_LEARNED_STATE
 {
-    struct FLEXNET_LEARNED_ROUTE routes[FLEXNET_MAX_LEARNED_PER_NEIGHBOUR];
+    struct FLEXNET_LEARNED_ROUTE * routes;   /* g_flex_max_routes, owned by flex_tables_alloc() */
     int     count;
     BOOL    dirty;
     time_t  last_advert;
@@ -505,7 +533,7 @@ struct FLEXNET_LEARNED_STATE
 /* Parallel to FlexNetSessions[] — indexed by the same session_idx.
    Kept separate from FLEXNET_SESSION so we don't have to modify the
    external struct definition in asmstrucs.h. */
-struct FLEXNET_LEARNED_STATE FlexNetLearned[FLEXNET_MAX_SESSIONS];
+struct FLEXNET_LEARNED_STATE * FlexNetLearned = NULL;
 
 /* v2.2 rc4 — what we have TOLD each peer, per destination (RFC §5.1).
    Same key space as learned[] but indexed by the peer we advertise TO,
@@ -547,7 +575,7 @@ struct FLEXNET_ADVERTISED_ROUTE
 
 struct FLEXNET_ADVERTISED_STATE
 {
-    struct FLEXNET_ADVERTISED_ROUTE advs[FLEXNET_MAX_ADVERTISED_PER_PEER];
+    struct FLEXNET_ADVERTISED_ROUTE * advs;  /* g_flex_max_routes, owned by flex_tables_alloc() */
     int     count;
     /* Token bucket (RFC §5.4). Fractional credit, so a 2 s refill on a
        1 s timer tick accumulates correctly instead of truncating to 0. */
@@ -564,7 +592,27 @@ struct FLEXNET_ADVERTISED_STATE
     BOOL    warned_full;
 };
 
-struct FLEXNET_ADVERTISED_STATE FlexNetAdvertised[FLEXNET_MAX_SESSIONS];
+struct FLEXNET_ADVERTISED_STATE * FlexNetAdvertised = NULL;
+
+/* Empty one slot's per-neighbour table but keep its storage: the routes
+   live in a block of their own, so a struct memset would drop it. */
+static void flex_learned_clear(int idx)
+{
+    struct FLEXNET_LEARNED_STATE * st = &FlexNetLearned[idx];
+    struct FLEXNET_LEARNED_ROUTE * keep = st->routes;
+    memset(st, 0, sizeof(*st));
+    st->routes = keep;
+    if (keep) memset(keep, 0, sizeof(*keep) * (size_t)g_flex_max_routes);
+}
+
+static void flex_adv_clear(int idx)
+{
+    struct FLEXNET_ADVERTISED_STATE * st = &FlexNetAdvertised[idx];
+    struct FLEXNET_ADVERTISED_ROUTE * keep = st->advs;
+    memset(st, 0, sizeof(*st));
+    st->advs = keep;
+    if (keep) memset(keep, 0, sizeof(*keep) * (size_t)g_flex_max_routes);
+}
 
 /* v2.2 — in-flight transit-forwarded NetROM L4 sessions. One entry
    per CREQ we accept and forward to a downstream neighbour. */
@@ -744,12 +792,12 @@ BOOL g_flexnet_lt3byte_enabled = FALSE;
 /* Options in force per session, parallel to FlexNetSessions[]. Kept out
    of FLEXNET_SESSION because that struct is defined twice (asmstrucs.h
    and the fallback above) and must not drift. */
-static int    g_link_opts[FLEXNET_MAX_SESSIONS];
+static int    * g_link_opts = NULL;
 static time_t g_link_opts_polled = 0;
 
 /* v2.5 — when we last ECHOED a KA to this session. Parallel to
    FlexNetSessions[] for the same reason as g_link_opts. */
-static time_t g_ka_echo_at[FLEXNET_MAX_SESSIONS];
+static time_t * g_ka_echo_at = NULL;
 
 /* At most one echo per session per gap. Two LinBPQ nodes both echo every
    KA, so without this they echo each other indefinitely: 13093 KAs in
@@ -764,7 +812,7 @@ static time_t g_ka_echo_at[FLEXNET_MAX_SESSIONS];
  * the answer is yes. */
 static BOOL flex_ka_should_echo(int sidx, BOOL peer_is_pcf, time_t now)
 {
-    if (sidx < 0 || sidx >= FLEXNET_MAX_SESSIONS) return FALSE;
+    if (sidx < 0 || sidx >= g_flex_max_sessions) return FALSE;
     if (!peer_is_pcf && now - g_ka_echo_at[sidx] < FLEXNET_KA_ECHO_GAP)
         return FALSE;
     g_ka_echo_at[sidx] = now;
@@ -881,7 +929,7 @@ static int flex_link_opts_cost(int opts, int rtt)
 
 static int flex_sess_link_opts(int sess_idx)
 {
-    if (sess_idx < 0 || sess_idx >= FLEXNET_MAX_SESSIONS) return 0;
+    if (sess_idx < 0 || sess_idx >= g_flex_max_sessions) return 0;
     return g_link_opts[sess_idx];
 }
 
@@ -963,16 +1011,16 @@ static int flex_reap_decide(const LINKTABLE * L, time_t * bad_since,
     return (now - *bad_since) >= FLEXNET_REAP_GRACE ? FLEX_REAP_NOW
                                                    : FLEX_REAP_WAIT;
 }
-static time_t g_reap_bad_since[FLEXNET_MAX_SESSIONS];
+static time_t * g_reap_bad_since = NULL;
 
 /* B-3 — the neighbour's own entry has been entered for this session
    (flex_add_neighbour_entry). Parallel to FlexNetSessions[]. */
-static BOOL g_nbr_entered[FLEXNET_MAX_SESSIONS];
+static BOOL * g_nbr_entered = NULL;
 
 /* v2.12 FLRESET — when the sysop's routing reset went out on a session,
    0 = none pending. Parallel to FlexNetSessions[] like g_link_opts[]: the
    session struct is defined twice. */
-static time_t g_reset_tx[FLEXNET_MAX_SESSIONS];
+static time_t * g_reset_tx = NULL;
 
 /* How long a LinBPQ neighbour's init after our FLRESET counts as its
    answer. The 2026-11-17 capture saw an answer 22 ms after the reset on
@@ -1182,7 +1230,7 @@ static void flex_stat_sample(time_t now)
     int dests = 0, links = 0;
     for (int i = 0; i < FlexNetDestCount; i++)
         if (FlexNetDests[i].rtt < FLEXNET_RTT_INFINITY) dests++;
-    for (int i = 0; i < FLEXNET_MAX_SESSIONS; i++)
+    for (int i = 0; i < g_flex_max_sessions; i++)
         if (FlexNetSessions[i].active && FlexNetSessions[i].LINK &&
             flex_l2_connected(FlexNetSessions[i].LINK))
             links++;
@@ -1889,7 +1937,7 @@ static BOOL flex_learned_adopt(int fresh_idx, const char * peer_call)
     time_t now = time(NULL);
     int    near_miss_age = -1;
 
-    for (int si = 0; si < FLEXNET_MAX_SESSIONS; si++)
+    for (int si = 0; si < g_flex_max_sessions; si++)
     {
         /* fresh_idx is deliberately NOT skipped. A peer usually lands
            back in the slot it just vacated, because InitSession takes
@@ -1928,11 +1976,14 @@ static BOOL flex_learned_adopt(int fresh_idx, const char * peer_call)
         int  adopted = old->count;
         long gone    = old->died_at ? (long)(now - old->died_at) : 0L;
 
-        memcpy(&FlexNetLearned[fresh_idx], old, sizeof(*old));
+        /* Swap rather than copy: each slot owns its own route block. */
+        struct FLEXNET_LEARNED_STATE tmp = FlexNetLearned[fresh_idx];
+        FlexNetLearned[fresh_idx] = *old;
+        *old = tmp;
         FlexNetLearned[fresh_idx].died_at = 0;
         /* The old slot must not keep a second copy: two slots claiming
            the same routes would double-count in flex_expected_rtt. */
-        memset(old, 0, sizeof(*old));
+        flex_learned_clear(si);
 
         FlexNet_Info("FlexNet: LEARNED-ADOPT %s slot %d -> %d, kept %d "
                      "routes (gone %lds) — no re-advertisement storm",
@@ -1954,7 +2005,7 @@ static BOOL flex_learned_adopt(int fresh_idx, const char * peer_call)
        another guess. */
     FlexNet_Info("FlexNet: LEARNED-ADOPT found nothing for %s (fresh slot "
                  "%d) — slot states follow", peer_call, fresh_idx);
-    for (int si = 0; si < FLEXNET_MAX_SESSIONS; si++)
+    for (int si = 0; si < g_flex_max_sessions; si++)
     {
         struct FLEXNET_LEARNED_STATE * st = &FlexNetLearned[si];
         if (!st->count && !st->peer_call[0] && !FlexNetSessions[si].active)
@@ -2569,6 +2620,63 @@ static int flex_parse_transit_line(const char * line)
     return 1;
 }
 
+/* v2.13 — operator-visible console line, kept on a silent build. One
+   "FlexNet: " literal for every v2.13 warning (the silent-build gate
+   counts them). */
+static void flex_cfg_warn(const char * fmt, ...)
+{
+    char buf[200];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(buf, sizeof(buf), fmt, ap);
+    va_end(ap);
+    Consoleprintf("FlexNet: %s", buf);
+}
+
+/* v2.13 — the value of a table-size directive, clamped to [lo, hi].
+ *
+ * @param val  text after the keyword and its separator
+ * @param out  receives the size; untouched when val is not a number
+ * @return 0 = taken as written, 1 = clamped, -1 = not a number
+ */
+static int flex_size_value(const char * val, int lo, int hi, int * out)
+{
+    char * end = NULL;
+    long v = strtol(val, &end, 10);
+    if (end == val) return -1;
+    if (*end && *end != ' ' && *end != '\t' && *end != '\r' &&
+        *end != '\n' && *end != ';' && *end != '#')
+        return -1;
+    int rc = 0;
+    if (v < lo) { v = lo; rc = 1; }
+    if (v > hi) { v = hi; rc = 1; }
+    *out = (int)v;
+    return rc;
+}
+
+/* `KEY n` table-size directive (FLEXNETMAXLINKS, …). Returns 1 if the
+   line is KEY, 0 otherwise. Reported on the console even on a silent
+   build: a node that silently runs with a table other than the one its
+   sysop wrote is the failure this guards against. */
+static int flex_parse_size_line(const char * line, const char * key,
+                                int lo, int hi, int * out)
+{
+    while (*line == ' ' || *line == '\t') line++;
+    int klen = (int)strlen(key);
+    for (int i = 0; i < klen; i++)
+        if (toupper((unsigned char)line[i]) != key[i]) return 0;
+    const char * p = line + klen;
+    if (*p != ' ' && *p != '\t' && *p != '=' && *p != ':') return 0;
+    while (*p == ' ' || *p == '\t' || *p == '=' || *p == ':') p++;
+
+    int rc = flex_size_value(p, lo, hi, out);
+    if (rc < 0)
+        flex_cfg_warn("%s: not a number - default kept", key);
+    else if (rc > 0)
+        flex_cfg_warn("%s: out of range %d-%d - %d used", key, lo, hi, *out);
+    return 1;
+}
+
 /* Generic `KEY YES|NO|ON|OFF|1|0|TRUE|FALSE` parser. Returns 1 if the
    line matched KEY (whether or not the value was valid), 0 otherwise.
    New directives should use this rather than copying the block below —
@@ -2743,7 +2851,8 @@ static int flex_parse_lt3byte_line(const char * line)
  * F-flagged MAP entry, which carries its address and its link options.
  * Opt-in per neighbour because (X)Net and PC/Flexnet always open the link
  * themselves and nothing has shown them needing us to. */
-#define FLEXNET_MAX_PORT_LINKS      16
+/* KISS links + AXUDP keepers, from bpq32.cfg and FLINK ADD together. */
+#define FLEXNET_MAX_PORT_LINKS      64
 #define FLEXNET_MAX_FLEX_PORTS      16
 #define FLEXNET_PORTLINK_SCAN        1   /* s between keeper passes */
 #define FLEXNET_PORTLINK_FIRST       5   /* s after start-up, plus jitter */
@@ -2767,6 +2876,7 @@ struct FLEXNET_PORT_LINK
     int     backoff;     /* s; 0 until a SABM run goes unanswered */
     time_t  next_try;
     unsigned long opens;
+    BOOL    runtime;     /* v2.13 added by FLINK ADD */
 };
 
 static struct FLEXNET_PORT_LINK g_port_links[FLEXNET_MAX_PORT_LINKS];
@@ -2778,6 +2888,12 @@ static time_t g_port_link_scanned = 0;
 extern BOOL FindLink(UCHAR * LinkCall, UCHAR * OurCall, int Port,
                      struct _LINKTABLE ** REQLINK);
 extern VOID SENDSABM(struct _LINKTABLE * LINK);
+extern VOID L2SENDCOMMAND(struct _LINKTABLE * LINK, int CMD);
+extern VOID CLEAROUTLINK(struct _LINKTABLE * LINK);
+/* AX.25 v2.2 §4.3.3.3 DISC and the P/F bit, as L2Code.c's DISC / PFBIT
+   (local to that file). */
+#define FLEX_AX25_DISC  0x43
+#define FLEX_AX25_PF    0x10
 
 /* Operator-visible config problems. One format string, so a silent build
    gains a single `FlexNet: ` literal for the whole feature. */
@@ -2816,6 +2932,31 @@ static BOOL flex_port_is_flexnet(int port)
     return FALSE;
 }
 
+/* Append one declared link (not yet checked against the port: see
+ * flex_port_links_resolve() for bpq32.cfg, FlexNet_CmdLink for FLINK).
+ *
+ * @param rc  -1 table full, -2 not a callsign
+ * @return the new entry, or NULL
+ */
+static struct FLEXNET_PORT_LINK * flex_port_link_append(int port,
+        const char * call, int opts, BOOL runtime, int * rc)
+{
+    if (g_port_link_count >= FLEXNET_MAX_PORT_LINKS) { *rc = -1; return NULL; }
+    struct FLEXNET_PORT_LINK * pl = &g_port_links[g_port_link_count];
+    memset(pl, 0, sizeof(*pl));
+    if (!ConvToAX25((unsigned char *)call, pl->axcall))
+    {
+        *rc = -2;
+        return NULL;
+    }
+    pl->port = port;
+    pl->opts = opts;
+    pl->runtime = runtime;
+    snprintf(pl->call, sizeof(pl->call), "%s", call);
+    g_port_link_count++;
+    return pl;
+}
+
 /* `FLEXNETLINK=CALL[-SSID] [F<opts>]` inside the block of `port`. */
 static void flex_parse_port_link(int port, const char * val)
 {
@@ -2840,24 +2981,16 @@ static void flex_parse_port_link(int port, const char * val)
         }
     }
 
-    if (g_port_link_count >= FLEXNET_MAX_PORT_LINKS)
+    int rc = 0;
+    if (!flex_port_link_append(port, call, opts, FALSE, &rc))
     {
-        flex_port_warn(port, "FLEXNETLINK %s: table full (%d) - ignored",
-                       call, FLEXNET_MAX_PORT_LINKS);
-        return;
+        if (rc == -1)
+            flex_port_warn(port, "FLEXNETLINK %s: table full (%d) - ignored",
+                           call, FLEXNET_MAX_PORT_LINKS);
+        else
+            flex_port_warn(port, "FLEXNETLINK '%s' is not a callsign - "
+                           "ignored", call);
     }
-    struct FLEXNET_PORT_LINK * pl = &g_port_links[g_port_link_count];
-    memset(pl, 0, sizeof(*pl));
-    if (!ConvToAX25((unsigned char *)call, pl->axcall))
-    {
-        flex_port_warn(port, "FLEXNETLINK '%s' is not a callsign - ignored",
-                       call);
-        return;
-    }
-    pl->port = port;
-    pl->opts = opts;
-    snprintf(pl->call, sizeof(pl->call), "%s", call);
-    g_port_link_count++;
 }
 
 /* Called for every line of bpq32.cfg. Tracks PORT ... ENDPORT and the
@@ -3119,6 +3252,19 @@ static void flex_load_config(void)
                                  &g_flexnet_pcf_quiesce)) continue;
         if (flex_parse_bool_line(line, "FLEXNETCFALLBACK",
                                  &g_flexnet_cfallback_enabled)) continue;
+        if (flex_parse_size_line(line, "FLEXNETMAXLINKS", FLEXNET_MIN_SESSIONS,
+                                 FLEXNET_CAP_SESSIONS, &g_cfg_max_sessions))
+            continue;
+        if (flex_parse_size_line(line, "FLEXNETMAXDESTS", FLEXNET_MIN_DESTS,
+                                 FLEXNET_CAP_DESTS, &g_cfg_max_dests))
+            continue;
+        if (flex_parse_size_line(line, "FLEXNETMAXROUTES", FLEXNET_MIN_ROUTES,
+                                 FLEXNET_CAP_DESTS, &g_cfg_max_routes))
+            continue;
+        if (flex_parse_size_line(line, "FLEXNETMAXCIRCUITS",
+                                 FLEXNET_MIN_CIRCUITS, FLEXNET_CAP_CIRCUITS,
+                                 &g_cfg_max_circuits))
+            continue;
     }
     fclose(fp);
 }
@@ -3206,25 +3352,98 @@ static void flex_local_init(void)
 
 static int g_flexnet_init_done = 0;
 
+/* The table sizes in force: what the directives asked for, defaults
+   where they are absent. A neighbour cannot offer more destinations
+   than the node can hold, so the per-neighbour tables never exceed the
+   destination table. */
+static void flex_tables_sizes(int * ns, int * nd, int * nr, int * nc)
+{
+    *ns = g_cfg_max_sessions > 0 ? g_cfg_max_sessions : FLEXNET_DEF_SESSIONS;
+    *nd = g_cfg_max_dests    > 0 ? g_cfg_max_dests    : FLEXNET_DEF_DESTS;
+    *nr = g_cfg_max_routes   > 0 ? g_cfg_max_routes   : FLEXNET_DEF_ROUTES;
+    *nc = g_cfg_max_circuits > 0 ? g_cfg_max_circuits : FLEXNET_DEF_CIRCUITS;
+    if (*nr > *nd) *nr = *nd;
+}
+
+/* Allocate every size-dependent table once.
+ *
+ * Ownership: the blocks belong to this module for the life of the
+ * process and are never freed; a slot's learned/advertised routes point
+ * into one shared block per table, so swapping two slots' state structs
+ * (flex_learned_adopt) swaps their storage with them.
+ *
+ * @return 0 on success, -1 when memory is short (limits stay 0: FlexNet
+ *         is then inert rather than writing through NULL)
+ */
+static int flex_tables_alloc(int ns, int nd, int nr, int nc)
+{
+    size_t s = (size_t)ns, r = (size_t)nr;
+    struct FLEXNET_DEST_ENTRY      * dests = calloc((size_t)nd, sizeof(*dests));
+    int                            * order = calloc((size_t)nd, sizeof(*order));
+    struct FLEXNET_SESSION         * sess  = calloc(s, sizeof(*sess));
+    struct FLEXNET_LEARNED_STATE   * lrn   = calloc(s, sizeof(*lrn));
+    struct FLEXNET_ADVERTISED_STATE * adv  = calloc(s, sizeof(*adv));
+    struct FLEXNET_LEARNED_ROUTE   * lr    = calloc(s * r, sizeof(*lr));
+    struct FLEXNET_ADVERTISED_ROUTE * ar   = calloc(s * r, sizeof(*ar));
+    struct FLEXNET_L2_TRANSIT      * circ  = flex_circuits_calloc((size_t)nc);
+    int    * lopts = calloc(s, sizeof(int));
+    time_t * kae   = calloc(s, sizeof(time_t));
+    time_t * reap  = calloc(s, sizeof(time_t));
+    BOOL   * nbr   = calloc(s, sizeof(BOOL));
+    time_t * rst   = calloc(s, sizeof(time_t));
+
+    if (!dests || !order || !sess || !lrn || !adv || !lr || !ar || !circ ||
+        !lopts || !kae || !reap || !nbr || !rst)
+    {
+        free(dests); free(order); free(sess); free(lrn); free(adv);
+        free(lr); free(ar); free(circ); free(lopts); free(kae);
+        free(reap); free(nbr); free(rst);
+        return -1;
+    }
+    for (size_t i = 0; i < s; i++)
+    {
+        lrn[i].routes = &lr[i * r];
+        adv[i].advs   = &ar[i * r];
+    }
+    FlexNetDests = dests;           g_dest_order = order;
+    FlexNetSessions = sess;         FlexNetLearned = lrn;
+    FlexNetAdvertised = adv;        FlexNetL2Transit = circ;
+    g_link_opts = lopts;            g_ka_echo_at = kae;
+    g_reap_bad_since = reap;        g_nbr_entered = nbr;
+    g_reset_tx = rst;
+    g_flex_max_sessions = ns;       g_flex_max_dests = nd;
+    g_flex_max_routes = nr;         g_flex_max_circuits = nc;
+    return 0;
+}
+
 void FlexNet_Init(void)
 {
     if (g_flexnet_init_done) return;
     g_flexnet_init_done = 1;
 
-    memset(FlexNetDests, 0, sizeof(FlexNetDests));
     FlexNetDestCount = 0;
-    memset(FlexNetSessions, 0, sizeof(FlexNetSessions));
     FlexNetSessionCount = 0;
     memset(FlexNetProbes, 0, sizeof(FlexNetProbes));
-    memset(FlexNetLearned, 0, sizeof(FlexNetLearned));
-    memset(FlexNetAdvertised, 0, sizeof(FlexNetAdvertised));
     memset(FlexNetTransitSessions, 0, sizeof(FlexNetTransitSessions));
     flex_load_config();
+    {
+        int ns, nd, nr, nc;
+        flex_tables_sizes(&ns, &nd, &nr, &nc);
+        if (flex_tables_alloc(ns, nd, nr, nc) != 0)
+        {
+            flex_cfg_warn("tables: out of memory - default sizes used");
+            if (flex_tables_alloc(FLEXNET_DEF_SESSIONS, FLEXNET_DEF_DESTS,
+                                  FLEXNET_DEF_ROUTES,
+                                  FLEXNET_DEF_CIRCUITS) != 0)
+                flex_cfg_warn("tables: out of memory - FlexNet off");
+        }
+    }
     flex_port_links_resolve();
     flex_local_init();
-    FlexNet_Info("FlexNet: initialized (max %d dests, %d sessions, "
-                  "transit-role %s)",
-                FLEXNET_MAX_DESTS, FLEXNET_MAX_SESSIONS,
+    FlexNet_Info("FlexNet: initialized (max %d links, %d dests, %d routes "
+                 "per link, %d circuits, transit-role %s)",
+                g_flex_max_sessions, g_flex_max_dests, g_flex_max_routes,
+                g_flex_max_circuits,
                 g_flexnet_transit_enabled ? "ENABLED (v2.2)" : "disabled");
     if (g_flexnet_transit_enabled)
         FlexNet_Info("FlexNet: L2 forwarding %s — advertising %s",
@@ -3323,7 +3542,7 @@ static BOOL flex_reinit_answer(BOOL established, time_t last_init_tx, time_t now
 static void flex_add_neighbour_entry(struct FLEXNET_SESSION * sess)
 {
     int si = (int)(sess - FlexNetSessions);
-    if (si < 0 || si >= FLEXNET_MAX_SESSIONS || !sess->LINK) return;
+    if (si < 0 || si >= g_flex_max_sessions || !sess->LINK) return;
     if (g_nbr_entered[si]) return;
     g_nbr_entered[si] = TRUE;
 
@@ -3442,7 +3661,7 @@ void FlexNet_NotePeerL2Restart(unsigned char * peer_axcall, int bpq_port)
 {
     if (!peer_axcall) return;
 
-    for (int i = 0; i < FLEXNET_MAX_SESSIONS; i++)
+    for (int i = 0; i < g_flex_max_sessions; i++)
     {
         struct FLEXNET_SESSION * sess = &FlexNetSessions[i];
         if (!sess->active || sess->port != bpq_port) continue;
@@ -3466,7 +3685,7 @@ void FlexNet_NotePeerL2Restart(unsigned char * peer_axcall, int bpq_port)
         sess->pcf_quiesced   = FALSE;
         sess->quiesced_since = 0;
         sess->sent_routes    = FALSE;
-        memset(&FlexNetAdvertised[i], 0, sizeof(FlexNetAdvertised[i]));
+        flex_adv_clear(i);
         FlexNet_Log("PCF-QUIESCE: released — %s restarted its L2 session; "
                     "re-seeding on its next keepalive", peer);
         return;
@@ -3512,7 +3731,7 @@ void FlexNet_InitSession(LINKTABLE * LINK, int Port)
            LINK (which would show up in FL as a ghost row and skew
            cost-based attribution).
         3. Otherwise, allocate a new slot. */
-    for (int i = 0; i < FLEXNET_MAX_SESSIONS; i++)
+    for (int i = 0; i < g_flex_max_sessions; i++)
     {
         if (FlexNetSessions[i].active && FlexNetSessions[i].LINK == LINK)
         {
@@ -3561,7 +3780,7 @@ void FlexNet_InitSession(LINKTABLE * LINK, int Port)
             return;
         }
     }
-    for (int i = 0; i < FLEXNET_MAX_SESSIONS; i++)
+    for (int i = 0; i < g_flex_max_sessions; i++)
     {
         if (FlexNetSessions[i].active && FlexNetSessions[i].port == Port &&
             FlexNetSessions[i].LINK && FlexNetSessions[i].LINK != LINK &&
@@ -3629,7 +3848,7 @@ void FlexNet_InitSession(LINKTABLE * LINK, int Port)
     }
 
     /* Find a free slot */
-    for (int i = 0; i < FLEXNET_MAX_SESSIONS; i++)
+    for (int i = 0; i < g_flex_max_sessions; i++)
     {
         if (!FlexNetSessions[i].active)
         {
@@ -3660,10 +3879,10 @@ void FlexNet_InitSession(LINKTABLE * LINK, int Port)
 
         /* advertised[] is always cleared — see flex_learned_adopt() for
            why that asymmetry is deliberate. */
-        memset(&FlexNetAdvertised[fresh_idx], 0, sizeof(FlexNetAdvertised[0]));
+        flex_adv_clear(fresh_idx);
 
         if (!flex_learned_adopt(fresh_idx, new_call))
-            memset(&FlexNetLearned[fresh_idx], 0, sizeof(FlexNetLearned[0]));
+            flex_learned_clear(fresh_idx);
 
         strncpy(FlexNetLearned[fresh_idx].peer_call, new_call,
                 sizeof(FlexNetLearned[0].peer_call) - 1);
@@ -3696,7 +3915,7 @@ void FlexNet_InitSession(LINKTABLE * LINK, int Port)
     }
     memcpy(sess->peer_callsign, LINK->LINKCALL, 7);
 
-    if (FlexNetSessionCount < FLEXNET_MAX_SESSIONS)
+    if (FlexNetSessionCount < g_flex_max_sessions)
         FlexNetSessionCount++;
 
     LINK->FlexNetLink = TRUE;
@@ -3926,7 +4145,7 @@ void FlexNet_ProcessCE(LINKTABLE * LINK, struct DATAMESSAGE * Buffer)
             sess->sent_routes    = FALSE;
             sess->pcf_quiesced   = FALSE;
             sess->quiesced_since = 0;
-            memset(&FlexNetAdvertised[idx], 0, sizeof(FlexNetAdvertised[idx]));
+            flex_adv_clear(idx);
             flex_sess_event(nbr, "peer re-INIT answered");
             FlexNet_Log("REINIT: %s re-INIT on an established session — "
                         "answered INIT + KA, re-seeding routes", nbr);
@@ -4068,7 +4287,7 @@ void FlexNet_ProcessCE(LINKTABLE * LINK, struct DATAMESSAGE * Buffer)
         {
             int req_idx = (int)(sess - FlexNetSessions);
             BOOL walk = (g_flexnet_transit_enabled &&
-                         req_idx >= 0 && req_idx < FLEXNET_MAX_SESSIONS);
+                         req_idx >= 0 && req_idx < g_flex_max_sessions);
             /* v2.2.2 — the request re-opens the window this peer closed
                when we answered its previous '3+'. Everything below is
                solicited, so it must not be gated. */
@@ -4438,7 +4657,7 @@ int FlexNet_ProcessCF(LINKTABLE * LINK, struct DATAMESSAGE * Buffer)
             /* Identify the arrival session so split-horizon excludes
                sending the frame back the way it came. */
             int arrival_sess_idx = -1;
-            for (int si = 0; si < FLEXNET_MAX_SESSIONS; si++)
+            for (int si = 0; si < g_flex_max_sessions; si++)
             {
                 if (FlexNetSessions[si].active &&
                     FlexNetSessions[si].LINK == LINK)
@@ -4567,7 +4786,7 @@ static void flex_link_opts_changed(int si, int old_opts, int new_opts)
 
     /* What every OTHER peer hears about routes learned over this link. */
     struct FLEXNET_LEARNED_STATE * st = &FlexNetLearned[si];
-    for (int pi = 0; pi < FLEXNET_MAX_SESSIONS; pi++)
+    for (int pi = 0; pi < g_flex_max_sessions; pi++)
     {
         if (pi == si || !FlexNetSessions[pi].active) continue;
         for (int ri = 0; ri < st->count; ri++)
@@ -4594,7 +4813,7 @@ static void flex_link_opts_poll(time_t now)
     if (now - g_link_opts_polled < FLEXNET_LINK_OPTS_POLL) return;
     g_link_opts_polled = now;
 
-    for (int i = 0; i < FLEXNET_MAX_SESSIONS; i++)
+    for (int i = 0; i < g_flex_max_sessions; i++)
     {
         struct FLEXNET_SESSION * sess = &FlexNetSessions[i];
         if (!sess->active || !sess->LINK) continue;
@@ -4661,7 +4880,7 @@ void FlexNet_Timer(void)
        as connected. flex_reap_decide() now treats >= 5 as up and allows
        FLEXNET_REAP_GRACE seconds for anything else. LINK==NULL still
        fires immediately — that's not a transient. */
-    for (int i = 0; i < FLEXNET_MAX_SESSIONS; i++)
+    for (int i = 0; i < g_flex_max_sessions; i++)
     {
         struct FLEXNET_SESSION * sess = &FlexNetSessions[i];
         if (!sess->active) continue;
@@ -4829,7 +5048,7 @@ void FlexNet_Timer(void)
         }
     }
 
-    for (int i = 0; i < FLEXNET_MAX_SESSIONS; i++)
+    for (int i = 0; i < g_flex_max_sessions; i++)
     {
         struct FLEXNET_SESSION * sess = &FlexNetSessions[i];
         if (!sess->active || !sess->LINK) continue;
@@ -5061,10 +5280,10 @@ static int flex_send_l3rtt_probe(int dest_idx,
     int port = FlexNetDests[dest_idx].port;
     struct FLEXNET_SESSION * sess = NULL;
     int via = FlexNetDests[dest_idx].via_session_idx;
-    if (via >= 0 && via < FLEXNET_MAX_SESSIONS &&
+    if (via >= 0 && via < g_flex_max_sessions &&
         FlexNetSessions[via].active && FlexNetSessions[via].port == port)
         sess = &FlexNetSessions[via];
-    for (int i = 0; !sess && i < FLEXNET_MAX_SESSIONS; i++)
+    for (int i = 0; !sess && i < g_flex_max_sessions; i++)
     {
         if (FlexNetSessions[i].active && FlexNetSessions[i].port == port)
         {
@@ -5414,7 +5633,7 @@ static BOOL flex_target_is_direct_peer(const char * target)
     size_t tl = strlen(t);
     if (tl > 2 && strcmp(t + tl - 2, "-0") == 0) t[tl - 2] = '\0';
 
-    for (int si = 0; si < FLEXNET_MAX_SESSIONS; si++)
+    for (int si = 0; si < g_flex_max_sessions; si++)
     {
         if (!FlexNetSessions[si].active || !FlexNetSessions[si].LINK)
             continue;
@@ -5716,7 +5935,7 @@ static void flex_defer_path_req(int peer_idx, const char * target,
 {
     if (g_path_replaying) return;
     if (len <= 0 || len > FLEXNET_DEFERRED_FRAME_MAX) return;
-    if (peer_idx < 0 || peer_idx >= FLEXNET_MAX_SESSIONS) return;
+    if (peer_idx < 0 || peer_idx >= g_flex_max_sessions) return;
 
     time_t now = time(NULL);
     int slot = -1;
@@ -5795,9 +6014,9 @@ static BOOL flex_forward_path_req(int asker_idx, const char * target,
     }
     struct FLEXNET_DEST_ENTRY * d = &FlexNetDests[dest_idx];
     int via = d->via_session_idx;
-    if (via < 0 || via >= FLEXNET_MAX_SESSIONS || !FlexNetSessions[via].active)
+    if (via < 0 || via >= g_flex_max_sessions || !FlexNetSessions[via].active)
         via = flex_session_for_call(d->via_callsign);
-    if (via < 0 || via >= FLEXNET_MAX_SESSIONS ||
+    if (via < 0 || via >= g_flex_max_sessions ||
         !FlexNetSessions[via].active || !FlexNetSessions[via].LINK)
     {
         g_path_fwd_declined++;
@@ -6386,7 +6605,7 @@ static int flex_probe_session(int dest_idx, const char * target)
     {
         struct FLEXNET_DEST_ENTRY * d = &FlexNetDests[dest_idx];
         int vidx = d->via_session_idx;
-        if (vidx >= 0 && vidx < FLEXNET_MAX_SESSIONS &&
+        if (vidx >= 0 && vidx < g_flex_max_sessions &&
             FlexNetSessions[vidx].active && FlexNetSessions[vidx].LINK)
             return vidx;
         if (d->via_callsign[0])
@@ -6708,7 +6927,7 @@ static int flex_path_cache_load(void)
         int idx = flex_find_dest(call, ssid_lo, ssid_hi);
         if (idx < 0)
         {
-            if (FlexNetDestCount >= FLEXNET_MAX_DESTS)
+            if (FlexNetDestCount >= g_flex_max_dests)
             {
                 skipped_bad++;
                 continue;
@@ -6897,7 +7116,7 @@ static void flex_show_dest_alts(TRANSPORTENTRY * Session,
         "*** %s  (%d-%d) T=%d\r",
         e->callsign, e->ssid_lo, e->ssid_hi, e->rtt);
 
-    for (int si = 0; si < FLEXNET_MAX_SESSIONS; si++)
+    for (int si = 0; si < g_flex_max_sessions; si++)
     {
         const struct FLEXNET_SESSION * sess = &FlexNetSessions[si];
         if (!sess->active || !sess->LINK) continue;
@@ -7249,11 +7468,11 @@ void FlexNet_CmdDest(TRANSPORTENTRY * Session, char * Bufferptr,
 
     /* Build a list of candidate indices (so sorting is applied to a
        small int array, not to FlexNetDests[] itself). */
-    int order[FLEXNET_MAX_DESTS];
+    int * order = g_dest_order;     /* g_flex_max_dests, see flex_tables_alloc() */
     int order_len = 0;
     for (int i = 0; i < FlexNetDestCount; i++) order[order_len++] = i;
 
-    if (sort_mode != 0)
+    if (sort_mode != 0 && order_len > 1)
     {
         g_dest_sort_mode_qs = sort_mode;
         g_dest_sort_now_qs  = now_list;
@@ -7696,7 +7915,7 @@ static int flex_fl_nbr_dests(struct ROUTE * R)
 static BOOL flex_fl_link_hidden(struct _LINKTABLE * L)
 {
     if (!L) return FALSE;
-    for (int i = 0; i < FLEXNET_MAX_SESSIONS; i++)
+    for (int i = 0; i < g_flex_max_sessions; i++)
         if (FlexNetSessions[i].active && FlexNetSessions[i].LINK == L &&
             (flex_sess_link_opts(i) & FLEX_LOPT_HIDDEN))
             return TRUE;
@@ -7748,7 +7967,7 @@ static int flex_fl_collect_nbrs(struct flex_fl_row * rows, int n, BOOL sysop)
 static int flex_fl_collect_flexnet(struct flex_fl_row * rows, int n,
                                    BOOL sysop)
 {
-    for (int i = 0; i < FLEXNET_MAX_SESSIONS && n < FLEX_FL_MAX_ROWS; i++)
+    for (int i = 0; i < g_flex_max_sessions && n < FLEX_FL_MAX_ROWS; i++)
     {
         struct FLEXNET_SESSION * sess = &FlexNetSessions[i];
         if (!sess->active || !sess->LINK) continue;
@@ -7862,7 +8081,7 @@ void FlexNet_CmdLinks(TRANSPORTENTRY * Session, char * Bufferptr,
     Bufferptr = Cmdprintf(Session, Bufferptr,
         "------------ ----  ---------  ------ ----- -----  ----------  ------\r");
 
-    for (int i = 0; i < FLEXNET_MAX_SESSIONS; i++)
+    for (int i = 0; i < g_flex_max_sessions; i++)
     {
         struct FLEXNET_SESSION * sess = &FlexNetSessions[i];
         if (!sess->active || !sess->LINK) continue;
@@ -7948,7 +8167,7 @@ void FlexNet_CmdLinks(TRANSPORTENTRY * Session, char * Bufferptr,
        neither a hidden link's row nor its options. */
     {
         int with_opts = 0;
-        for (int i = 0; i < FLEXNET_MAX_SESSIONS; i++)
+        for (int i = 0; i < g_flex_max_sessions; i++)
         {
             struct FLEXNET_SESSION * sess = &FlexNetSessions[i];
             if (!sess->active || !sess->LINK) continue;
@@ -8083,7 +8302,7 @@ void FlexNet_CmdLinks(TRANSPORTENTRY * Session, char * Bufferptr,
         Bufferptr = Cmdprintf(Session, Bufferptr,
             "------------ ------  -------  ------  ------  ------  ------\r");
 
-        for (int i = 0; i < FLEXNET_MAX_SESSIONS; i++)
+        for (int i = 0; i < g_flex_max_sessions; i++)
         {
             struct FLEXNET_SESSION * sess = &FlexNetSessions[i];
             if (!sess->active || !sess->LINK) continue;
@@ -8271,7 +8490,7 @@ static void flex_routing_reset(int idx, time_t now)
     sess->sent_routes    = FALSE;
     sess->pcf_quiesced   = FALSE;
     sess->quiesced_since = 0;
-    memset(&FlexNetAdvertised[idx], 0, sizeof(FlexNetAdvertised[idx]));
+    flex_adv_clear(idx);
 
     sess->lt_smoothed_10ms = 0;
     sess->lt_sample_count  = 0;
@@ -8312,7 +8531,7 @@ void FlexNet_CmdReset(TRANSPORTENTRY * Session, char * Bufferptr,
 
     time_t now = time(NULL);
     int found = 0;
-    for (int i = 0; i < FLEXNET_MAX_SESSIONS; i++)
+    for (int i = 0; i < g_flex_max_sessions; i++)
     {
         struct FLEXNET_SESSION * sess = &FlexNetSessions[i];
         if (!sess->active || !sess->LINK) continue;
@@ -8350,6 +8569,440 @@ void FlexNet_CmdReset(TRANSPORTENTRY * Session, char * Bufferptr,
         Bufferptr = Cmdprintf(Session, Bufferptr,
             "No FlexNet link to %s%s%.0d%s%.0d.\r", call,
             ssid ? "-" : "", ssid, port ? " on port " : "", port);
+
+    SendCommandReply(Session, REPLYBUFFER,
+        (int)(Bufferptr - (char *)REPLYBUFFER));
+}
+
+/* ── v2.13 FLINK — FlexNet links at runtime ──────────────────────────
+ *
+ * The (X)Net `ro flexnet add/del/list` equivalent. Nothing is saved:
+ * every reply that changes a link prints the bpq32.cfg line that would
+ * make it permanent. */
+
+#define FLEX_FLINK_LIST  0
+#define FLEX_FLINK_ADD   1
+#define FLEX_FLINK_DEL   2
+
+struct FLEX_FLINK_ARGS
+{
+    int  verb;
+    int  port;
+    char call[12];
+    BOOL have_opts;
+    int  opts;
+    char host[64];
+    int  udp;
+    BOOL keep;
+};
+
+/* `CALL[-SSID]`, base 1-6 letters/digits, SSID 0-15. Upper-cases in place;
+   writes "CALL" for SSID 0, as ConvFromAX25 prints it. */
+static BOOL flex_flink_call(const char * in, char * out, size_t outlen)
+{
+    char   base[8] = {0};
+    size_t n = 0;
+    const char * p = in;
+    while (*p && *p != '-')
+    {
+        if (!isalnum((unsigned char)*p) || n >= 6) return FALSE;
+        base[n++] = (char)toupper((unsigned char)*p++);
+    }
+    if (n == 0) return FALSE;
+    int ssid = 0;
+    if (*p == '-')
+    {
+        p++;
+        if (!isdigit((unsigned char)*p)) return FALSE;
+        char * end = NULL;
+        long v = strtol(p, &end, 10);
+        if (*end || v < 0 || v > 15) return FALSE;
+        ssid = (int)v;
+    }
+    if (ssid) snprintf(out, outlen, "%s-%d", base, ssid);
+    else      snprintf(out, outlen, "%s", base);
+    return TRUE;
+}
+
+/* An `F<options>` word: 'F' then only option characters. A host name
+   that happens to start with F ("fw.example.net") is not one. */
+static BOOL flex_flink_opts_word(const char * w, int * opts)
+{
+    if (w[0] != 'F' && w[0] != 'f') return FALSE;
+    return FlexNet_ParseLinkOpts(w + 1, opts) == 0;
+}
+
+/* Parse the FLINK command tail.
+ *
+ *   (empty) | LIST
+ *   ADD <port> <call> [F<opts>] [<host> <udp-port>] [KEEP]
+ *   DEL <port> <call>
+ *
+ * @param err  set to a one-line reason on failure
+ * @return 0 on success, -1 on a usage error
+ */
+static int flex_flink_parse(const char * tail, struct FLEX_FLINK_ARGS * a,
+                            const char ** err)
+{
+    char buf[200];
+    char * tok[10];
+    int  nt = 0;
+
+    memset(a, 0, sizeof(*a));
+    *err = NULL;
+    snprintf(buf, sizeof(buf), "%s", tail ? tail : "");
+    for (char * t = strtok(buf, " \t\r\n"); t && nt < 10;
+         t = strtok(NULL, " \t\r\n"))
+        tok[nt++] = t;
+    if (nt == 0) { a->verb = FLEX_FLINK_LIST; return 0; }
+
+    if (!strcasecmp(tok[0], "LIST") || !strcasecmp(tok[0], "L"))
+    {
+        a->verb = FLEX_FLINK_LIST;
+        if (nt > 1) { *err = "LIST takes no arguments"; return -1; }
+        return 0;
+    }
+    if (!strcasecmp(tok[0], "ADD") || !strcasecmp(tok[0], "A"))
+        a->verb = FLEX_FLINK_ADD;
+    else if (!strcasecmp(tok[0], "DEL") || !strcasecmp(tok[0], "D"))
+        a->verb = FLEX_FLINK_DEL;
+    else { *err = "unknown subcommand"; return -1; }
+
+    if (nt < 3) { *err = "port and callsign needed"; return -1; }
+    char * end = NULL;
+    long port = strtol(tok[1], &end, 10);
+    if (*end || port < 1 || port > 63) { *err = "bad port number"; return -1; }
+    a->port = (int)port;
+    if (!flex_flink_call(tok[2], a->call, sizeof(a->call)))
+    {
+        *err = "bad callsign";
+        return -1;
+    }
+    if (a->verb == FLEX_FLINK_DEL)
+    {
+        if (nt > 3) { *err = "DEL takes only port and callsign"; return -1; }
+        return 0;
+    }
+
+    for (int i = 3; i < nt; i++)
+    {
+        int o = 0;
+        if (!strcasecmp(tok[i], "KEEP"))
+        {
+            if (a->keep) { *err = "KEEP given twice"; return -1; }
+            a->keep = TRUE;
+        }
+        else if (flex_flink_opts_word(tok[i], &o))
+        {
+            if (a->have_opts) { *err = "options given twice"; return -1; }
+            a->have_opts = TRUE;
+            a->opts = o;
+        }
+        else if (!a->host[0])
+        {
+            if (strlen(tok[i]) >= sizeof(a->host))
+            {
+                *err = "host name too long";
+                return -1;
+            }
+            snprintf(a->host, sizeof(a->host), "%s", tok[i]);
+            if (i + 1 >= nt) { *err = "UDP port missing after host"; return -1; }
+            long udp = strtol(tok[++i], &end, 10);
+            if (*end || udp < 1 || udp > 65535)
+            {
+                *err = "bad UDP port";
+                return -1;
+            }
+            a->udp = (int)udp;
+        }
+        else { *err = "unexpected word"; return -1; }
+    }
+    return 0;
+}
+
+static int flex_flink_session(int port, const char * call)
+{
+    for (int i = 0; i < g_flex_max_sessions; i++)
+    {
+        struct FLEXNET_SESSION * sess = &FlexNetSessions[i];
+        if (!sess->active || !sess->LINK || sess->port != port) continue;
+        char rcall[20] = {0};
+        flex_sess_peer_call(sess, rcall, sizeof(rcall));
+        if (!strcasecmp(rcall, call)) return i;
+    }
+    return -1;
+}
+
+static struct FLEXNET_PORT_LINK * flex_flink_keeper(int port, const char * call)
+{
+    for (int i = 0; i < g_port_link_count; i++)
+        if (g_port_links[i].port == port &&
+            !strcasecmp(g_port_links[i].call, call))
+            return &g_port_links[i];
+    return NULL;
+}
+
+static BOOL flex_flink_is_kiss(int port)
+{
+    struct PORTCONTROL * PORT = GetPortTableEntryFromPortNum(port);
+    return PORT && (PORT->PORTTYPE == FLEX_HW_ASYNC ||
+                    PORT->PORTTYPE == FLEX_HW_I2C);
+}
+
+static char * flex_flink_row(TRANSPORTENTRY * Session, char * Bufferptr,
+                             int port, const char * call, const char * type,
+                             int opts, BOOL keep, BOOL runtime,
+                             const char * addr)
+{
+    char o[8];
+    flex_link_opts_format(opts, o, sizeof(o));
+    const char * state = "down";
+    int dst = 0;
+    int si = flex_flink_session(port, call);
+    if (si >= 0)
+    {
+        state = flex_is_established(&FlexNetSessions[si]) ? "up" : "setup";
+        for (int d = 0; d < FlexNetDestCount; d++)
+            if (FlexNetDests[d].via_session_idx == si &&
+                !FlexNetDests[d].is_infinity)
+                dst++;
+    }
+    return Cmdprintf(Session, Bufferptr,
+        "%4d %-10s %-5s %-5s %-4s %-7s %-5s %4d %s\r",
+        port, call, type, o, keep ? "yes" : "-",
+        runtime ? "runtime" : "cfg", state, dst, addr);
+}
+
+static char * flex_flink_list(TRANSPORTENTRY * Session, char * Bufferptr)
+{
+    int rows = 0;
+    Bufferptr = Cmdprintf(Session, Bufferptr,
+        "Port Call       Type  Opts  Keep Source  State  Dst Address\r");
+    for (int port = 1; port <= 63; port++)
+    {
+        struct FLEX_MAP_INFO mi;
+        for (int k = 0; FlexNet_AXIPMapGet(port, k, &mi) == 1; k++)
+        {
+            char addr[96];
+            snprintf(addr, sizeof(addr), "%s:%d%s", mi.host, mi.udp,
+                     mi.resolved ? "" : " (unresolved)");
+            Bufferptr = flex_flink_row(Session, Bufferptr, port, mi.call,
+                                       "AXUDP", mi.opts,
+                                       flex_flink_keeper(port, mi.call) != NULL,
+                                       mi.runtime, addr);
+            rows++;
+        }
+    }
+    for (int i = 0; i < g_port_link_count; i++)
+    {
+        struct FLEXNET_PORT_LINK * pl = &g_port_links[i];
+        if (!flex_flink_is_kiss(pl->port)) continue;
+        Bufferptr = flex_flink_row(Session, Bufferptr, pl->port, pl->call,
+                                   "KISS", pl->opts, TRUE, pl->runtime,
+                                   pl->usable ? "-" : "- (not usable)");
+        rows++;
+    }
+    return Cmdprintf(Session, Bufferptr,
+        "%d link%s. Links added or removed with FLINK are not saved to "
+        "bpq32.cfg.\r", rows, rows == 1 ? "" : "s");
+}
+
+/* Apply a changed option set now rather than on the next 5 s poll. */
+static void flex_flink_apply_opts(void)
+{
+    g_link_opts_polled = 0;
+    flex_link_opts_poll(time(NULL));
+}
+
+static char * flex_flink_add(TRANSPORTENTRY * Session, char * Bufferptr,
+                             const struct FLEX_FLINK_ARGS * a)
+{
+    char o[8];
+    flex_link_opts_format(a->opts, o, sizeof(o));
+    BOOL axip = FlexNet_AXIPMapGet(a->port, 0, &(struct FLEX_MAP_INFO){0}) >= 0;
+
+    if (axip)
+    {
+        int rc = FlexNet_AXIPMapAdd(a->port, a->call, a->host, a->udp, a->opts);
+        if (rc == -3)
+            return Cmdprintf(Session, Bufferptr, "%s has no MAP entry on port "
+                "%d: give its address, FLINK ADD %d %s %s <host> <udp-port>\r",
+                a->call, a->port, a->port, a->call, o);
+        if (rc == -4)
+            return Cmdprintf(Session, Bufferptr,
+                "Port %d: MAP table full.\r", a->port);
+        if (rc < 0)
+            return Cmdprintf(Session, Bufferptr, "Port %d: cannot add %s.\r",
+                             a->port, a->call);
+        if (a->keep && !flex_flink_keeper(a->port, a->call))
+        {
+            int krc = 0;
+            struct FLEXNET_PORT_LINK * pl =
+                flex_port_link_append(a->port, a->call, 0, TRUE, &krc);
+            if (pl)
+            {
+                pl->usable = TRUE;
+                pl->next_try = time(NULL) + 1;
+            }
+            else
+                Bufferptr = Cmdprintf(Session, Bufferptr,
+                    "KEEP not set: link keeper table full (%d).\r",
+                    FLEXNET_MAX_PORT_LINKS);
+        }
+        flex_flink_apply_opts();
+
+        struct FLEX_MAP_INFO mi = {0};
+        for (int k = 0; FlexNet_AXIPMapGet(a->port, k, &mi) == 1; k++)
+            if (!strcasecmp(mi.call, a->call)) break;
+        Bufferptr = Cmdprintf(Session, Bufferptr,
+            "Link %d:%s %s: %s, %s UDP %d%s.\r", a->port, a->call,
+            rc == 0 ? "added" : "updated", o, mi.host, mi.udp,
+            flex_flink_keeper(a->port, a->call) ? ", kept up from here" : "");
+        if (!flex_flink_keeper(a->port, a->call))
+            Bufferptr = Cmdprintf(Session, Bufferptr,
+                "The neighbour opens the link; add KEEP to open it from "
+                "this node.\r");
+        Bufferptr = Cmdprintf(Session, Bufferptr,
+            "Not saved. In bpq32.cfg, port %d: MAP %s %s UDP %d %s\r",
+            a->port, a->call, mi.host, mi.udp, o);
+        if (flex_flink_keeper(a->port, a->call))
+            Bufferptr = Cmdprintf(Session, Bufferptr,
+                "  and before CONFIG: FLEXNETLINK=%s\r", a->call);
+        return Bufferptr;
+    }
+
+    if (!flex_flink_is_kiss(a->port))
+        return Cmdprintf(Session, Bufferptr, "Port %d is not an AXUDP or "
+                         "KISS port.\r", a->port);
+    if (a->host[0])
+        return Cmdprintf(Session, Bufferptr,
+                         "Port %d is a KISS port: no address.\r", a->port);
+
+    struct FLEXNET_PORT_LINK * pl = flex_flink_keeper(a->port, a->call);
+    BOOL fresh = pl == NULL;
+    if (pl)
+        pl->opts = a->opts;
+    else
+    {
+        int krc = 0;
+        pl = flex_port_link_append(a->port, a->call, a->opts, TRUE, &krc);
+        if (!pl)
+            return Cmdprintf(Session, Bufferptr, "Link table full (%d).\r",
+                             FLEXNET_MAX_PORT_LINKS);
+        pl->usable = TRUE;
+        pl->next_try = time(NULL) + 1;
+    }
+    if (!flex_port_is_flexnet(a->port))
+    {
+        if (g_flex_port_count >= FLEXNET_MAX_FLEX_PORTS)
+        {
+            g_port_link_count--;           /* the entry just appended */
+            return Cmdprintf(Session, Bufferptr,
+                             "Too many FlexNet ports (%d).\r",
+                             FLEXNET_MAX_FLEX_PORTS);
+        }
+        g_flex_ports[g_flex_port_count++] = a->port;
+        Bufferptr = Cmdprintf(Session, Bufferptr,
+                              "FlexNet enabled on port %d.\r", a->port);
+    }
+    pl->usable = TRUE;
+    flex_flink_apply_opts();
+    Bufferptr = Cmdprintf(Session, Bufferptr, "Link %d:%s %s: %s.\r",
+                          a->port, a->call, fresh ? "added" : "updated", o);
+    return Cmdprintf(Session, Bufferptr,
+        "Not saved. In bpq32.cfg, port %d block: FLEXNET=YES and "
+        "FLEXNETLINK=%s %s\r", a->port, a->call, o);
+}
+
+static char * flex_flink_del(TRANSPORTENTRY * Session, char * Bufferptr,
+                             const struct FLEX_FLINK_ARGS * a)
+{
+    BOOL removed = FALSE;
+
+    for (int i = 0; i < g_port_link_count; i++)
+    {
+        if (g_port_links[i].port != a->port ||
+            strcasecmp(g_port_links[i].call, a->call) != 0) continue;
+        memmove(&g_port_links[i], &g_port_links[i + 1],
+                sizeof(g_port_links[0]) * (size_t)(g_port_link_count - i - 1));
+        g_port_link_count--;
+        removed = TRUE;
+        break;
+    }
+
+    int rc = FlexNet_AXIPMapDel(a->port, a->call);
+    if (rc >= 0) removed = TRUE;
+    if (!removed)
+        return Cmdprintf(Session, Bufferptr,
+                         "No FlexNet link to %s on port %d.\r",
+                         a->call, a->port);
+
+    /* After the tables, so nothing re-opens or re-adopts the link: the
+       keeper is gone and the peer is no longer FlexNet-mapped. */
+    int si = flex_flink_session(a->port, a->call);
+    if (si >= 0)
+    {
+        flex_sess_event(a->call, "removed by FLINK");
+        FlexNet_CloseSession(FlexNetSessions[si].LINK);
+    }
+
+    /* Then the L2 link itself, whether or not a session sat on it. One
+       still being opened (the keeper's SABM run, 2026-12-23 rc1) must go
+       too: with its MAP entry gone, AXIP sends the retries to the first
+       other F-flagged neighbour. A link with a circuit is a user's or
+       NET/ROM's, not ours. */
+    UCHAR ax[7];
+    struct _LINKTABLE * L = NULL;
+    BOOL l2_closed = FALSE;
+    if (ConvToAX25((unsigned char *)a->call, ax) &&
+        FindLink(ax, (UCHAR *)MYCALL, a->port, &L) && L &&
+        L->CIRCUITPOINTER == NULL && L->L2STATE != 4)
+    {
+        if (flex_l2_connected(L))
+        {
+            L->L2RETRIES -= 1;             /* one DISC, as Cmd.c's LINKS reset */
+            L->L2STATE = 4;
+            L2SENDCOMMAND(L, FLEX_AX25_DISC | FLEX_AX25_PF);
+        }
+        else
+            CLEAROUTLINK(L);
+        l2_closed = TRUE;
+    }
+
+    Bufferptr = Cmdprintf(Session, Bufferptr, "Link %d:%s removed%s.\r",
+                          a->port, a->call,
+                          si >= 0 ? ", link closed and its routes withdrawn"
+                          : l2_closed ? ", link closed" : "");
+    if (rc == 1)
+        Bufferptr = Cmdprintf(Session, Bufferptr,
+            "Its MAP entry from bpq32.cfg stays, without F: the station is "
+            "still reachable as plain AXIP.\r");
+    return Cmdprintf(Session, Bufferptr,
+        "Not saved: remove it from bpq32.cfg too.\r");
+}
+
+void FlexNet_CmdLink(TRANSPORTENTRY * Session, char * Bufferptr,
+                     char * CmdTail, struct CMDX * CMD)
+{
+    (void)CMD;
+    FlexNet_Init();
+    struct FLEX_FLINK_ARGS a;
+    const char * err = NULL;
+
+    if (flex_flink_parse(CmdTail, &a, &err) != 0)
+    {
+        Bufferptr = Cmdprintf(Session, Bufferptr,
+            "FLINK: %s.\r"
+            "Usage: FLINK                list FlexNet links\r"
+            "       FLINK ADD <port> <call> [F<opts>] [<host> <udp-port>] [KEEP]\r"
+            "       FLINK DEL <port> <call>\r", err);
+    }
+    else if (a.verb == FLEX_FLINK_LIST)
+        Bufferptr = flex_flink_list(Session, Bufferptr);
+    else if (a.verb == FLEX_FLINK_ADD)
+        Bufferptr = flex_flink_add(Session, Bufferptr, &a);
+    else
+        Bufferptr = flex_flink_del(Session, Bufferptr, &a);
 
     SendCommandReply(Session, REPLYBUFFER,
         (int)(Bufferptr - (char *)REPLYBUFFER));
@@ -8525,7 +9178,7 @@ static int flex_parse_compact_records(unsigned char * data, int len,
 static void flex_get_neighbor_call(int port, char * buf, int buflen)
 {
     buf[0] = '\0';
-    for (int i = 0; i < FLEXNET_MAX_SESSIONS; i++)
+    for (int i = 0; i < g_flex_max_sessions; i++)
     {
         struct FLEXNET_SESSION * s = &FlexNetSessions[i];
         if (s->active && s->port == port && s->LINK)
@@ -8555,7 +9208,7 @@ static int flex_find_dest(const char * call, int ssid_lo, int ssid_hi)
 static void flex_learned_add(int sess_idx,
                              const struct FLEXNET_DEST_ENTRY * route)
 {
-    if (sess_idx < 0 || sess_idx >= FLEXNET_MAX_SESSIONS) return;
+    if (sess_idx < 0 || sess_idx >= g_flex_max_sessions) return;
     if (!route || !route->callsign[0]) return;
     /* Withdrawal records (RTT=60000) still go into learned[] so the
        next periodic re-advert can poison-reverse the destination
@@ -8580,7 +9233,7 @@ static void flex_learned_add(int sess_idx,
                    flex_advertise_check's source walk; the drain call is
                    what lets a change on a quiet link go out at once on
                    accumulated bucket credit. */
-                for (int pi = 0; pi < FLEXNET_MAX_SESSIONS; pi++)
+                for (int pi = 0; pi < g_flex_max_sessions; pi++)
                 {
                     if (pi == sess_idx) continue;
                     if (!FlexNetSessions[pi].active) continue;
@@ -8594,7 +9247,7 @@ static void flex_learned_add(int sess_idx,
         }
     }
     /* New entry — append if there's room */
-    if (st->count >= FLEXNET_MAX_LEARNED_PER_NEIGHBOUR)
+    if (st->count >= g_flex_max_routes)
     {
         if (FLEXNET_DEBUG) FlexNet_Info("FlexNet: learned[] full for session %d "
                     "— dropping new route %s (%d-%d)",
@@ -8612,7 +9265,7 @@ static void flex_learned_add(int sess_idx,
     st->dirty = TRUE;
 
     /* Trigger (a) for a brand-new destination — a change from nothing. */
-    for (int pi = 0; pi < FLEXNET_MAX_SESSIONS; pi++)
+    for (int pi = 0; pi < g_flex_max_sessions; pi++)
     {
         if (pi == sess_idx) continue;
         if (!FlexNetSessions[pi].active) continue;
@@ -8633,7 +9286,7 @@ static void flex_learned_add(int sess_idx,
 static int flex_dest_cost_here(int rtt, int sess_idx)
 {
     if (rtt >= FLEXNET_RTT_INFINITY) return FLEXNET_RTT_INFINITY;
-    if (sess_idx < 0 || sess_idx >= FLEXNET_MAX_SESSIONS ||
+    if (sess_idx < 0 || sess_idx >= g_flex_max_sessions ||
         !FlexNetSessions[sess_idx].active)
         return rtt;
     int c = rtt + FlexNetSessions[sess_idx].our_link_time;
@@ -8661,7 +9314,7 @@ static void flex_dest_reelect(int idx)
     int best_si = -1, best_eff = FLEXNET_RTT_INFINITY;
     int best_here = FLEXNET_RTT_INFINITY;
 
-    for (int si = 0; g_flexnet_transit_enabled && si < FLEXNET_MAX_SESSIONS;
+    for (int si = 0; g_flexnet_transit_enabled && si < g_flex_max_sessions;
          si++)
     {
         if (!FlexNetSessions[si].active) continue;
@@ -8862,7 +9515,7 @@ static int flex_dtable_merge(struct FLEXNET_DEST_ENTRY * incoming,
     }
 
     /* New entry */
-    if (FlexNetDestCount < FLEXNET_MAX_DESTS)
+    if (FlexNetDestCount < g_flex_max_dests)
     {
         memcpy(&FlexNetDests[FlexNetDestCount], incoming,
                sizeof(struct FLEXNET_DEST_ENTRY));
@@ -9112,7 +9765,7 @@ static void flex_link_time_sample(struct FLEXNET_SESSION * sess)
     if (g_flexnet_transit_enabled)
     {
         int lt_idx = (int)(sess - FlexNetSessions);
-        if (lt_idx >= 0 && lt_idx < FLEXNET_MAX_SESSIONS)
+        if (lt_idx >= 0 && lt_idx < g_flex_max_sessions)
         {
             struct FLEXNET_LEARNED_STATE * lst = &FlexNetLearned[lt_idx];
             int anchor = lst->lt_anchor;
@@ -9122,7 +9775,7 @@ static void flex_link_time_sample(struct FLEXNET_SESSION * sess)
             if (moved >= FLEXNET_REFRESH_THRESHOLD_ABS && lst->count > 0)
             {
                 lst->lt_anchor = sess->our_link_time;
-                for (int pi = 0; pi < FLEXNET_MAX_SESSIONS; pi++)
+                for (int pi = 0; pi < g_flex_max_sessions; pi++)
                 {
                     if (pi == lt_idx) continue;
                     if (!FlexNetSessions[pi].active) continue;
@@ -9408,7 +10061,7 @@ static int flex_expected_rtt(int peer_idx, const char * dest_call,
         return FLEXNET_RTT_INFINITY;
     }
 
-    for (int si = 0; si < FLEXNET_MAX_SESSIONS; si++)
+    for (int si = 0; si < g_flex_max_sessions; si++)
     {
         if (si == peer_idx) continue;                    /* split-horizon */
         if (!FlexNetSessions[si].active) continue;
@@ -9417,7 +10070,7 @@ static int flex_expected_rtt(int peer_idx, const char * dest_call,
            out of the port a frame arrived on, so a route offered across
            ports could not be carried. */
         if (!flex_crossport_active() &&
-            peer_idx >= 0 && peer_idx < FLEXNET_MAX_SESSIONS &&
+            peer_idx >= 0 && peer_idx < g_flex_max_sessions &&
             FlexNetSessions[si].port != FlexNetSessions[peer_idx].port)
             continue;
 
@@ -9547,16 +10200,16 @@ flex_adv_find(int peer_idx, const char * dest_call,
     if (!create) return NULL;
 
     /* §15 Q4 — reject on overflow and warn; never silently overwrite,
-       which was rc1's failure mode. Operator raises the bound and
-       rebuilds if a real network ever gets here. */
-    if (st->count >= FLEXNET_MAX_ADVERTISED_PER_PEER)
+       which was rc1's failure mode. The operator raises
+       FLEXNETMAXROUTES (v2.13) if a real network ever gets here. */
+    if (st->count >= g_flex_max_routes)
     {
         if (!st->warned_full)
         {
             st->warned_full = TRUE;
             Consoleprintf("FlexNet: advertised[] full for session %d "
                           "(%d entries) — dropping %s (%d-%d). Raise "
-                          "FLEXNET_MAX_ADVERTISED_PER_PEER and rebuild.",
+                          "FLEXNETMAXROUTES.",
                           peer_idx, st->count, dest_call, ssid_lo, ssid_hi);
         }
         return NULL;
@@ -9590,7 +10243,7 @@ flex_adv_find(int peer_idx, const char * dest_call,
 static BOOL flex_dest_is_session_peer(int si, const char * dest_call,
                                       int ssid_lo, int ssid_hi)
 {
-    if (si < 0 || si >= FLEXNET_MAX_SESSIONS) return FALSE;
+    if (si < 0 || si >= g_flex_max_sessions) return FALSE;
     if (!dest_call || !dest_call[0]) return FALSE;
     if (!FlexNetSessions[si].active || !FlexNetSessions[si].LINK)
         return FALSE;
@@ -9623,7 +10276,7 @@ static BOOL flex_dest_is_session_peer(int si, const char * dest_call,
 static BOOL flex_dest_is_our_peer(const char * dest_call,
                                   int ssid_lo, int ssid_hi)
 {
-    for (int si = 0; si < FLEXNET_MAX_SESSIONS; si++)
+    for (int si = 0; si < g_flex_max_sessions; si++)
         if (flex_dest_is_session_peer(si, dest_call, ssid_lo, ssid_hi))
             return TRUE;
     return FALSE;
@@ -9637,7 +10290,7 @@ static BOOL flex_dest_is_our_peer(const char * dest_call,
 static BOOL flex_learned_has(int peer_idx, const char * dest_call,
                              int ssid_lo, int ssid_hi)
 {
-    if (peer_idx < 0 || peer_idx >= FLEXNET_MAX_SESSIONS) return FALSE;
+    if (peer_idx < 0 || peer_idx >= g_flex_max_sessions) return FALSE;
     if (!dest_call || !dest_call[0]) return FALSE;
 
     struct FLEXNET_LEARNED_STATE * st = &FlexNetLearned[peer_idx];
@@ -9657,7 +10310,7 @@ static BOOL flex_learned_has(int peer_idx, const char * dest_call,
 static int flex_learned_rtt(int peer_idx, const char * dest_call,
                             int ssid_lo, int ssid_hi)
 {
-    if (peer_idx < 0 || peer_idx >= FLEXNET_MAX_SESSIONS) return -1;
+    if (peer_idx < 0 || peer_idx >= g_flex_max_sessions) return -1;
     if (!dest_call || !dest_call[0]) return -1;
 
     const struct FLEXNET_LEARNED_STATE * st = &FlexNetLearned[peer_idx];
@@ -9718,7 +10371,7 @@ static BOOL flex_split_horizon_lets_through(int expected, int peer_rtt,
  */
 static int flex_records_allowed(int peer_idx)
 {
-    if (peer_idx < 0 || peer_idx >= FLEXNET_MAX_SESSIONS) return 0;
+    if (peer_idx < 0 || peer_idx >= g_flex_max_sessions) return 0;
     if (!g_flexnet_pcf_quiesce) return 1;
     return FlexNetSessions[peer_idx].pcf_quiesced ? 0 : 1;
 }
@@ -9733,7 +10386,7 @@ static void flex_advertise_check(int peer_idx, const char * dest_call,
     if (!flex_records_allowed(peer_idx)) return;
 
     if (!g_flexnet_transit_enabled) return;
-    if (peer_idx < 0 || peer_idx >= FLEXNET_MAX_SESSIONS) return;
+    if (peer_idx < 0 || peer_idx >= g_flex_max_sessions) return;
     if (!FlexNetSessions[peer_idx].active || !FlexNetSessions[peer_idx].LINK)
         return;
     if (!dest_call || !dest_call[0]) return;
@@ -10050,7 +10703,7 @@ static void flex_advertise_check(int peer_idx, const char * dest_call,
 static void flex_advertise_drain(int peer_idx)
 {
     if (!g_flexnet_transit_enabled) return;
-    if (peer_idx < 0 || peer_idx >= FLEXNET_MAX_SESSIONS) return;
+    if (peer_idx < 0 || peer_idx >= g_flex_max_sessions) return;
 
     struct FLEXNET_SESSION * sess = &FlexNetSessions[peer_idx];
     if (!sess->active || !sess->LINK) return;
@@ -10220,7 +10873,7 @@ static void flex_advertise_walk_for_peer(int peer_idx, BOOL direct_only,
 {
     int n_walked = 0, n_queued = 0;
 
-    for (int si = 0; si < FLEXNET_MAX_SESSIONS; si++)
+    for (int si = 0; si < g_flex_max_sessions; si++)
     {
         if (si == peer_idx) continue;                    /* split-horizon */
         if (!FlexNetSessions[si].active) continue;
@@ -10281,7 +10934,7 @@ static void flex_advertise_walk_for_peer(int peer_idx, BOOL direct_only,
 static void flex_advertise_poison_session(int dead_idx, const char * dead_call)
 {
     if (!g_flexnet_transit_enabled) return;
-    if (dead_idx < 0 || dead_idx >= FLEXNET_MAX_SESSIONS) return;
+    if (dead_idx < 0 || dead_idx >= g_flex_max_sessions) return;
 
     struct FLEXNET_LEARNED_STATE * dst = &FlexNetLearned[dead_idx];
     int poisoned = 0, covered = 0;
@@ -10308,7 +10961,7 @@ static void flex_advertise_poison_session(int dead_idx, const char * dead_call)
                           alt_idx >= 0 ? alt_call : "(none, poisoning)");
         }
 
-        for (int pi = 0; pi < FLEXNET_MAX_SESSIONS; pi++)
+        for (int pi = 0; pi < g_flex_max_sessions; pi++)
         {
             if (pi == dead_idx) continue;
             if (!FlexNetSessions[pi].active) continue;
@@ -10317,7 +10970,7 @@ static void flex_advertise_poison_session(int dead_idx, const char * dead_call)
         }
     }
 
-    for (int pi = 0; pi < FLEXNET_MAX_SESSIONS; pi++)
+    for (int pi = 0; pi < g_flex_max_sessions; pi++)
         if (FlexNetSessions[pi].active) flex_advertise_drain(pi);
 
     if (dst->count > 0)
@@ -10348,7 +11001,7 @@ static void flex_advertise_poison_session(int dead_idx, const char * dead_call)
      * is the one point both of them pass through, so a future third
      * caller cannot forget. */
     dst->died_at = time(NULL);
-    memset(&FlexNetAdvertised[dead_idx], 0, sizeof(FlexNetAdvertised[0]));
+    flex_adv_clear(dead_idx);
 }
 
 /* Seed a peer that has just come up with our full transit view.
@@ -10373,7 +11026,7 @@ static void flex_advertise_poison_session(int dead_idx, const char * dead_call)
 static void flex_advertise_seed_peer(int peer_idx)
 {
     if (!g_flexnet_transit_enabled) return;
-    if (peer_idx < 0 || peer_idx >= FLEXNET_MAX_SESSIONS) return;
+    if (peer_idx < 0 || peer_idx >= g_flex_max_sessions) return;
 
     int walked = 0, queued = 0;
     flex_advertise_walk_for_peer(peer_idx, FALSE, FALSE, &walked, &queued);
@@ -10401,7 +11054,7 @@ static void flex_advertise_seed_peer(int peer_idx)
 static void flex_advertise_neighbours(int peer_idx)
 {
     if (!g_flexnet_transit_enabled) return;
-    if (peer_idx < 0 || peer_idx >= FLEXNET_MAX_SESSIONS) return;
+    if (peer_idx < 0 || peer_idx >= g_flex_max_sessions) return;
 
     int walked = 0, queued = 0;
     flex_advertise_walk_for_peer(peer_idx, TRUE, TRUE, &walked, &queued);
@@ -10554,7 +11207,6 @@ static void flex_send_own_routes(LINKTABLE * LINK, BOOL defer_eob)
 /* FLEXNET_L2_MAX_DIGIS is defined with the path-cache constants near the
    top: the PATH_REQ answer needs the same ceiling, and one definition
    cannot drift from the other. */
-#define FLEXNET_MAX_L2_TRANSIT    128
 /* A circuit slot has three horizons, because "idle" means different
    things for a connection that is still open and one that is over:
      LINGER  kept this long after the teardown completes (UA to a DISC,
@@ -10602,7 +11254,11 @@ struct FLEXNET_L2_TRANSIT
     time_t  last_used;
 };
 
-static struct FLEXNET_L2_TRANSIT FlexNetL2Transit[FLEXNET_MAX_L2_TRANSIT];
+static struct FLEXNET_L2_TRANSIT * flex_circuits_calloc(size_t n)
+{
+    return calloc(n, sizeof(struct FLEXNET_L2_TRANSIT));
+}
+
 
 /* Classify an AX.25 control byte. I and S frames are OTHER: they carry
    a live connection and change nothing about its lifecycle. */
@@ -10760,7 +11416,7 @@ static int flex_session_for_call(const char * call)
 {
     if (!call || !call[0]) return -1;
 
-    for (int i = 0; i < FLEXNET_MAX_SESSIONS; i++)
+    for (int i = 0; i < g_flex_max_sessions; i++)
     {
         if (!FlexNetSessions[i].active) continue;
         if (!FlexNetSessions[i].peer_callsign[0]) continue;
@@ -10832,7 +11488,7 @@ static int flex_l2_active_circuits(void)
 {
     int n = 0;
     time_t now = time(NULL);
-    for (int i = 0; i < FLEXNET_MAX_L2_TRANSIT; i++)
+    for (int i = 0; i < g_flex_max_circuits; i++)
     {
         struct FLEXNET_L2_TRANSIT * e = &FlexNetL2Transit[i];
         if (e->active && flex_l2_slot_state(now, e->last_used, e->closed_at)
@@ -10853,7 +11509,7 @@ flex_l2_find(const UCHAR * user, const UCHAR * dest, int port, BOOL create)
     struct FLEXNET_L2_TRANSIT * spare = NULL, * closed = NULL, * oldest = NULL;
     time_t now = time(NULL);
 
-    for (int i = 0; i < FLEXNET_MAX_L2_TRANSIT; i++)
+    for (int i = 0; i < g_flex_max_circuits; i++)
     {
         struct FLEXNET_L2_TRANSIT * e = &FlexNetL2Transit[i];
         int st = e->active
@@ -10912,7 +11568,7 @@ static struct FLEXNET_L2_TRANSIT *
 flex_l2_find_rev(const UCHAR * user, const UCHAR * dest, int port)
 {
     time_t now = time(NULL);
-    for (int i = 0; i < FLEXNET_MAX_L2_TRANSIT; i++)
+    for (int i = 0; i < g_flex_max_circuits; i++)
     {
         struct FLEXNET_L2_TRANSIT * e = &FlexNetL2Transit[i];
         if (!e->active ||
@@ -10974,7 +11630,7 @@ static int flex_l2_resolve_hop(const UCHAR * dest_ax, const char * user_s,
     }
 
     int via = FlexNetDests[di].via_session_idx;
-    if (via < 0 || via >= FLEXNET_MAX_SESSIONS ||
+    if (via < 0 || via >= g_flex_max_sessions ||
         !FlexNetSessions[via].active)
     {
         /* Heal an unresolved index from via_callsign instead of
@@ -10989,7 +11645,7 @@ static int flex_l2_resolve_hop(const UCHAR * dest_ax, const char * user_s,
             via = healed;
         }
     }
-    if (via < 0 || via >= FLEXNET_MAX_SESSIONS ||
+    if (via < 0 || via >= g_flex_max_sessions ||
         !FlexNetSessions[via].active)
     {
         g_l2_fwd_declined++;
@@ -11159,7 +11815,7 @@ static int flex_l2_external_port(const UCHAR * ax)
 static int flex_l2_peer_port(const UCHAR * ax, int arrive)
 {
     int best = 0, best_lt = 0;
-    for (int i = 0; i < FLEXNET_MAX_SESSIONS; i++)
+    for (int i = 0; i < g_flex_max_sessions; i++)
     {
         const struct FLEXNET_SESSION * s = &FlexNetSessions[i];
         if (!s->active || !s->peer_callsign[0]) continue;
@@ -11180,7 +11836,7 @@ static int flex_l2_peer_port(const UCHAR * ax, int arrive)
 static BOOL flex_port_carries_flexnet(int port)
 {
     if (flex_port_is_flexnet(port)) return TRUE;
-    for (int i = 0; i < FLEXNET_MAX_SESSIONS; i++)
+    for (int i = 0; i < g_flex_max_sessions; i++)
         if (FlexNetSessions[i].active && FlexNetSessions[i].port == port)
             return TRUE;
     return FALSE;
@@ -11431,7 +12087,7 @@ BOOL FlexNet_TryAdoptSession(struct _LINKTABLE * new_link, int bpq_port)
        (withdrawing its routes) so the caller starts a fresh one. */
     if (flex_port_link_find(new_link->LINKCALL, bpq_port))
     {
-        for (int i = 0; i < FLEXNET_MAX_SESSIONS; i++)
+        for (int i = 0; i < g_flex_max_sessions; i++)
         {
             struct FLEXNET_SESSION * old = &FlexNetSessions[i];
             if (!old->active || old->port != bpq_port || !old->LINK) continue;
@@ -11449,7 +12105,7 @@ BOOL FlexNet_TryAdoptSession(struct _LINKTABLE * new_link, int bpq_port)
                             sizeof(new_call_str));
     if (new_call_str[0] == 0) return FALSE;
 
-    for (int i = 0; i < FLEXNET_MAX_SESSIONS; i++)
+    for (int i = 0; i < g_flex_max_sessions; i++)
     {
         struct FLEXNET_SESSION * sess = &FlexNetSessions[i];
         if (!sess->active) continue;
@@ -11890,7 +12546,7 @@ BOOL FlexNet_GetNeighborCall(int port, unsigned char * axcall_out)
         struct FLEXNET_DEST_ENTRY * e =
             &FlexNetDests[g_findroute_last_dest];
         int vidx = e->via_session_idx;
-        if (vidx >= 0 && vidx < FLEXNET_MAX_SESSIONS &&
+        if (vidx >= 0 && vidx < g_flex_max_sessions &&
             FlexNetSessions[vidx].active &&
             FlexNetSessions[vidx].LINK &&
             FlexNetSessions[vidx].port == port)
@@ -11902,7 +12558,7 @@ BOOL FlexNet_GetNeighborCall(int port, unsigned char * axcall_out)
         }
     }
     /* Fallback: first active session on this port */
-    for (int i = 0; i < FLEXNET_MAX_SESSIONS; i++)
+    for (int i = 0; i < g_flex_max_sessions; i++)
     {
         struct FLEXNET_SESSION * sess = &FlexNetSessions[i];
         if (sess->active && sess->port == port && sess->LINK)
@@ -11956,15 +12612,15 @@ void FlexNet_CmdStat(TRANSPORTENTRY * Session, char * Bufferptr,
     Bufferptr = Cmdprintf(Session, Bufferptr,
         "                   now   min   max  max at       limit\r");
     Bufferptr = flex_stat_gauge_row(Session, Bufferptr, "Destinations",
-                                    &g_stat_dests, FLEXNET_MAX_DESTS);
+                                    &g_stat_dests, g_flex_max_dests);
     Bufferptr = flex_stat_gauge_row(Session, Bufferptr, "FlexNet links",
-                                    &g_stat_links, FLEXNET_MAX_SESSIONS);
+                                    &g_stat_links, g_flex_max_sessions);
     Bufferptr = flex_stat_gauge_row(Session, Bufferptr, "Transit circuits",
-                                    &g_stat_circuits, FLEXNET_MAX_L2_TRANSIT);
+                                    &g_stat_circuits, g_flex_max_circuits);
 
     int learned_max = 0, adv_max = 0;
     char learned_who[20] = "-";
-    for (int i = 0; i < FLEXNET_MAX_SESSIONS; i++)
+    for (int i = 0; i < g_flex_max_sessions; i++)
     {
         if (!FlexNetSessions[i].active) continue;
         if (FlexNetLearned[i].count > learned_max)
@@ -11979,9 +12635,9 @@ void FlexNet_CmdStat(TRANSPORTENTRY * Session, char * Bufferptr,
     Bufferptr = Cmdprintf(Session, Bufferptr,
         "Tables: destination rows %d/%d, learned %d/%d (%s), "
         "advertised %d/%d, local calls %d/%d\r",
-        FlexNetDestCount, FLEXNET_MAX_DESTS,
-        learned_max, FLEXNET_MAX_LEARNED_PER_NEIGHBOUR, learned_who,
-        adv_max, FLEXNET_MAX_ADVERTISED_PER_PEER,
+        FlexNetDestCount, g_flex_max_dests,
+        learned_max, g_flex_max_routes, learned_who,
+        adv_max, g_flex_max_routes,
         FlexNetLocalCount, FLEXNET_MAX_LOCAL_CALLS);
     Bufferptr = Cmdprintf(Session, Bufferptr,
         "Sessions: started=%lu closed=%lu reaped=%lu\r",
@@ -11998,7 +12654,7 @@ void FlexNet_CmdStat(TRANSPORTENTRY * Session, char * Bufferptr,
         if (!sysop)
         {
             BOOL hidden = FALSE;
-            for (int s = 0; s < FLEXNET_MAX_SESSIONS; s++)
+            for (int s = 0; s < g_flex_max_sessions; s++)
             {
                 char pc[20] = {0};
                 if (!FlexNetSessions[s].active) continue;

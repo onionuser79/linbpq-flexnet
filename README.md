@@ -1,4 +1,4 @@
-# linbpq-flexnet v2.12.1
+# linbpq-flexnet v2.13.0
 
 FlexNet routing for **LinBPQ**. A LinBPQ node gains a native FlexNet
 (CE/CF) protocol stack alongside its NET/ROM stack, so it can peer with
@@ -194,7 +194,7 @@ On the node console:
 
 ```
 V
-Version 6.0.26.7 (64 bit) and FlexNet v2.12.1
+Version 6.0.26.7 (64 bit) and FlexNet v2.13.0
 ```
 
 The `and FlexNet vX.Y.Z` suffix confirms the module is present. Then
@@ -210,7 +210,9 @@ lines itself.
 ## Configuration
 
 All configuration is in `bpq32.cfg`. The FlexNet directives are read once
-at start-up; restart the node after changing them.
+at start-up; restart the node after changing them. FlexNet links can also
+be added, changed and removed while the node runs, with the sysop command
+[`FLINK`](#flink--flexnet-links-at-runtime-sysop).
 
 ### Minimum: flag a neighbour as FlexNet
 
@@ -320,9 +322,9 @@ Rules:
 - On a KISS port the options follow the callsign of a `FLEXNETLINK=`
   line instead (see [above](#flexnet-on-a-kiss-rf-port)).
 - Options are read with the port configuration, i.e. at start-up on
-  LinBPQ. If the port's configuration is re-read while the node runs,
-  the new options take effect within 5 seconds, and narrowing a link
-  withdraws what it had advertised instead of leaving it to age out.
+  LinBPQ. `FLINK ADD` changes them while the node runs, and they take
+  effect at once without dropping the link; narrowing a link withdraws
+  what it had advertised instead of leaving it to age out.
 - Options govern what the node **advertises**. Path queries and
   connects that arrive anyway are still answered and carried.
 
@@ -414,6 +416,10 @@ by a space, `=` or `:`. Boolean values: `YES`/`NO`, `ON`/`OFF`, `1`/`0`,
 | `FLEXNETCFALLBACK YES\|NO` | `YES` | Retry a failed NET/ROM `C <call>` over FlexNet |
 | `FLEXNET=YES\|NO` | `NO` | In a KISS port block: FlexNet on this port |
 | `FLEXNETLINK=call [F<opts>]` | none | In a KISS port block: a FlexNet neighbour on this port. In an AXUDP port block: keep the link to this `MAP … F` neighbour up |
+| `FLEXNETMAXLINKS n` | `8` | FlexNet neighbours at once (1–64) |
+| `FLEXNETMAXDESTS n` | `2000` | Destination table rows (100–20000) |
+| `FLEXNETMAXROUTES n` | `256` | Destinations learned from, and advertised to, each neighbour (64 up to `FLEXNETMAXDESTS`) |
+| `FLEXNETMAXCIRCUITS n` | `128` | Sessions carried through the node at once (16–2048) |
 
 Port-level: the `F` flag on an AXUDP `MAP` entry, with optional
 [per-link routing options](#per-link-routing-options); `FLEXNET=` and
@@ -428,8 +434,8 @@ ignored.
 
 ### `FLEXNETLINK=call [F<options>]` (KISS or AXUDP port block)
 
-Declares one FlexNet neighbour on the port; repeat for more (up to 16 per
-node). The node keeps the link to it up — see
+Declares one FlexNet neighbour on the port; repeat for more (up to 64 per
+node, together with those added by `FLINK`). The node keeps the link to it up — see
 [FlexNet on a KISS (RF) port](#flexnet-on-a-kiss-rf-port). The optional
 second word takes the same options as the `F` flag of a `MAP` entry
 (`F+`, `F>`, `F!)`, …); the leading `F` may be left out.
@@ -708,6 +714,43 @@ service connect (`C 12@DEST`) and a spy connect (`Z`) end with the usual
 `NO`, every failed NET/ROM connect ends with `Failure with`. To force
 FlexNet without waiting for NET/ROM to fail, give the port and the
 neighbour: `C 3 DEST V NODEB`.
+
+### Table sizes: `FLEXNETMAXLINKS`, `FLEXNETMAXDESTS`, `FLEXNETMAXROUTES`, `FLEXNETMAXCIRCUITS`
+
+```
+FLEXNETMAXLINKS 16        ; FlexNet neighbours at once          (default 8)
+FLEXNETMAXDESTS 5000      ; destination table rows              (default 2000)
+FLEXNETMAXROUTES 1000     ; per neighbour, learned and advertised (default 256)
+FLEXNETMAXCIRCUITS 512    ; sessions carried through the node   (default 128)
+```
+
+The node's tables are allocated once at start-up, at these sizes. Leave
+them out to keep the defaults; raise one when `FLSTAT` shows the table
+close to its `limit`. A hub with many neighbours reaches the link limit
+first; a node whose neighbours each advertise a large network reaches
+the per-neighbour limit (`FLEXNETMAXROUTES`) before the destination
+table. When a table is full, new entries are dropped: a neighbour beyond
+the link limit gets no FlexNet session, a destination beyond the
+destination limit is not entered, and a full per-neighbour table drops
+the new route (the advertised table also says so on the console).
+
+- A value outside the range is clamped to it and a value that is not a
+  number keeps the default; both are reported on the console at start-up,
+  also on a silent build.
+- `FLEXNETMAXROUTES` is never larger than `FLEXNETMAXDESTS`: a neighbour
+  cannot offer more destinations than the node can hold.
+- Memory grows with the sizes: about 250 bytes per destination row and
+  100 bytes per neighbour and route (learned plus advertised). The
+  defaults need about 0.7 MB; the maximum of every directive about
+  140 MB (almost all of it 64 neighbours × 20000 routes), so raise only
+  the table that is full. If the
+  memory is not available, the node reports it and starts with the
+  defaults.
+- Local calls (`FLEXNETLOCAL`, `FLEXNETEXTERNAL`) stay limited to 16: they
+  go out with the node's own record in one frame, and PC/Flexnet
+  neighbours accept no more frames than that after a route exchange.
+- The AXUDP driver's `MAP` table holds up to 128 entries per port; that
+  limit is LinBPQ's.
 
 ### Compile-time switches
 
@@ -1042,8 +1085,8 @@ destinations, FlexNet links up, and active transit circuits (with
 `FLEXNETL2TRANSIT YES`). `min` counts from the first non-zero sample, so
 right after a start it includes the build-up while neighbours send their
 tables; `-` means the value has never been above zero. `limit` is the
-compiled table size. The `Tables` line shows how full the fixed tables
-are: destination rows (reachable or not), and the largest per-neighbour
+table size in force (see [Table sizes](#table-sizes-flexnetmaxlinks-flexnetmaxdests-flexnetmaxroutes-flexnetmaxcircuits)).
+The `Tables` line shows how full the tables are: destination rows (reachable or not), and the largest per-neighbour
 learned and advertised tables. The neighbour table counts how often each
 neighbour's FlexNet session started and ended, by callsign. Links with
 the `)` option are left out for non-sysops.
@@ -1101,6 +1144,81 @@ its link measurement, so its cost for the link starts high and takes
 minutes to settle — the command says so when the neighbour is
 PC/Flexnet. A link that is not established is not reset; a second reset
 within 30 s of the first is refused. Sysop only.
+
+### `FLINK` — FlexNet links at runtime (sysop)
+
+```
+FLINK                                                   list the FlexNet links
+FLINK ADD <port> <call> [F<opts>] [<host> <udp-port>] [KEEP]
+FLINK DEL <port> <call>
+```
+
+Adds, changes and removes FlexNet neighbours while the node runs, as
+(X)Net's `ro flexnet add/del/list` does, on AXUDP and KISS ports. Sysop
+only. Nothing is saved: every change prints the `bpq32.cfg` line that
+makes it permanent.
+
+```
+FLINK
+Port Call       Type  Opts  Keep Source  State  Dst Address
+   2 NODEB-2    AXUDP F     -    cfg     up     121 192.0.2.10:10093
+   2 NODEC      AXUDP F+    yes  runtime setup    0 198.51.100.7:10093
+   5 NODED-1    KISS  F!    yes  cfg     down     0 -
+3 links. Links added or removed with FLINK are not saved to bpq32.cfg.
+```
+
+`Keep` = the node opens the link itself and reopens it after it drops
+(`FLEXNETLINK=`; always on a KISS port). `Source` = from `bpq32.cfg` or
+added by `FLINK`. `State` = `up` (FlexNet session established), `setup`
+(session starting) or `down`. `Dst` = destinations currently routed via
+the neighbour. `(unresolved)` after an address means the name has not
+been resolved yet.
+
+**On an AXUDP port**, `ADD` creates a `MAP` entry with the `F` flag:
+
+```
+FLINK ADD 2 NODEC F+ 198.51.100.7 10093 KEEP
+Link 2:NODEC added: F+, 198.51.100.7 UDP 10093, kept up from here.
+Not saved. In bpq32.cfg, port 2: MAP NODEC 198.51.100.7 UDP 10093 F+
+  and before CONFIG: FLEXNETLINK=NODEC
+```
+
+- The address is a host name or an IPv4/IPv6 address as on a `MAP`
+  line, followed by the neighbour's UDP port. A numeric IPv4 address is
+  used at once; a name is resolved within a few seconds.
+- Without `KEEP` the node waits for the neighbour to open the link, as it
+  does for a configured `MAP … F` entry; (X)Net and PC/Flexnet always do.
+  With `KEEP` it opens the link itself; use it towards another LinBPQ or
+  a WAMPES neighbour.
+- If the station already has a `MAP` entry on the port, from
+  `bpq32.cfg` or a plain AXIP one, `ADD` without an address just makes it
+  a FlexNet link (or changes its options); with an address it also
+  changes the address.
+
+**On a KISS port**, `ADD` takes no address and the link is always kept
+up, as with `FLEXNETLINK=`. If the port has no `FLEXNET=YES`, `ADD`
+enables FlexNet on it.
+
+**Options** are written as on a `MAP` entry (`F`, `F+`, `F>`, `F!)`, …,
+see [Per-link routing options](#per-link-routing-options)). `ADD` on a
+link that exists replaces its options; they take effect at once, without
+dropping the link, and `D` shows the new costs immediately. `ADD`
+without options sets the default policy (`F`).
+
+**`DEL`** withdraws every route learned from the neighbour, closes the
+link (a DISC; a link still being opened is abandoned) and removes it:
+
+```
+FLINK DEL 2 NODEC
+Link 2:NODEC removed, link closed and its routes withdrawn.
+Not saved: remove it from bpq32.cfg too.
+```
+
+A `MAP` entry that came from `bpq32.cfg` loses only its `F` flag and
+stays, so the station is still reachable as a plain AXIP station; an
+entry `FLINK` added goes entirely. After `DEL` the neighbour is an
+ordinary AX.25 station to this node: if it reconnects, it is treated as
+a user. Remove the link on the neighbour too, or it will keep trying.
 
 ### `FLEXPROBE` — path query on demand (sysop)
 
@@ -1176,16 +1294,17 @@ Shows the LinBPQ version and the FlexNet module version.
 - Sessions are forwarded end to end; the node does not acknowledge
   frames per hop as (X)Net does, so users through it see the whole
   path's round-trip time.
-- Fixed table sizes: up to 8 FlexNet neighbours, 2000 destinations,
-  128 concurrent transit circuits, 16 local callsigns.
+- Up to 16 local callsigns (they share one frame with the node's own
+  record); the other table sizes are set by the
+  [`FLEXNETMAX…` directives](#table-sizes-flexnetmaxlinks-flexnetmaxdests-flexnetmaxroutes-flexnetmaxcircuits).
 - `C <call>` tries LinBPQ's NET/ROM nodes table before FlexNet and
   falls back to FlexNet only after the NET/ROM connect has failed
   (`FLEXNETCFALLBACK`): the two paths are not compared by cost, so a
   slow but working NET/ROM path wins. Use an explicit port and
   digipeater (`C 3 DEST V NODEB`) to force the FlexNet path.
-- LinBPQ has no command to re-read an AXIP port's configuration while
-  running, and `FLEXNET=` / `FLEXNETLINK=` are read once at start-up, so
-  changing a link or its options needs a restart.
+- `FLINK` changes are not written to `bpq32.cfg`: a link added or
+  removed at runtime returns to its configured state at the next
+  restart. The other FlexNet directives are still read once at start-up.
 
 ---
 

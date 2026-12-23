@@ -1468,6 +1468,8 @@ struct arp_table_entry
 	time_t LastHeard;			// Last Packet received from this ststiom
 	BOOL FlexNetFlag;			// True if FlexNet CE/CF protocol enabled on this MAP entry
 	int  FlexNetOpts;			// v2.4 per-link routing options (F suffix), FLEX_LOPT_* bits
+	BOOL FlexNetRuntime;		// v2.13 added by FLINK ADD, not from bpq32.cfg
+	BOOL FlexNetFree;			// v2.13 removed by FLINK DEL: slot kept (the resolver thread walks the table), reused by the next ADD
 };
 
 
@@ -1608,9 +1610,9 @@ struct FLEXNET_SESSION
 
 /* FlexNet globals — defined in FlexNetCode.c */
 
-extern struct FLEXNET_DEST_ENTRY FlexNetDests[];
+extern struct FLEXNET_DEST_ENTRY * FlexNetDests;
 extern int FlexNetDestCount;
-extern struct FLEXNET_SESSION FlexNetSessions[];
+extern struct FLEXNET_SESSION * FlexNetSessions;
 extern int FlexNetSessionCount;
 
 /* FlexNet functions — implemented in FlexNetCode.c */
@@ -1635,6 +1637,8 @@ void FlexNet_CmdLog(TRANSPORTENTRY * Session, char * Bufferptr,
 		    char * CmdTail, struct CMDX * CMD);
 void FlexNet_CmdReset(TRANSPORTENTRY * Session, char * Bufferptr,
 		      char * CmdTail, struct CMDX * CMD);
+void FlexNet_CmdLink(TRANSPORTENTRY * Session, char * Bufferptr,
+		     char * CmdTail, struct CMDX * CMD);
 void FlexNet_CmdLocals(TRANSPORTENTRY * Session, char * Bufferptr,
 		       char * CmdTail, struct CMDX * CMD);
 /* v2.11.3: a caller connected at L2 straight to an APPLCALL/alias, and
@@ -1653,6 +1657,20 @@ BOOL FlexNet_IsPeerFlexNetMapped(unsigned char * peer_axcall, int bpq_port);
 int  FlexNet_PeerLinkOpts(unsigned char * peer_axcall, int bpq_port);
 int  FlexNet_PortLinkOpts(unsigned char * peer_axcall, int bpq_port);
 int  FlexNet_AXIPMapState(unsigned char * peer_axcall, int bpq_port);
+/* v2.13 runtime FlexNet links (FLINK). See bpqaxip.c. */
+struct FLEX_MAP_INFO
+{
+	char call[20];
+	char host[64];
+	int  udp;
+	int  opts;
+	BOOL runtime;
+	BOOL resolved;
+};
+int  FlexNet_AXIPMapAdd(int bpq_port, const char * call, const char * host,
+                        int udp, int opts);
+int  FlexNet_AXIPMapDel(int bpq_port, const char * call);
+int  FlexNet_AXIPMapGet(int bpq_port, int idx, struct FLEX_MAP_INFO * out);
 int  FlexNet_ParseLinkOpts(const char * suffix, int * opts_out);
 /* FlexNet L2 forwarding: rewrite the digi chain of a frame that lists us
    as the next digi so a non-adjacent destination is reachable. Returns

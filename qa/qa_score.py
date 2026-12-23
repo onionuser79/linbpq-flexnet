@@ -129,9 +129,9 @@ class Scorer:
         for n, b in self.pf.get("binaries", {}).items():
             fl = self.cfg["nodes"][n]["flavour"]
             cnt = b.get("flexnet_strings")
-            ok = cnt is not None and ((cnt <= 5) if fl == "silent" else (cnt > 5))
+            ok = cnt is not None and ((cnt <= 6) if fl == "silent" else (cnt > 6))
             self.add("PF-02", n, cnt, "PASS" if ok else "FAIL",
-                     f"flavour {fl}: 'FlexNet: ' strings {cnt} (silent <= 5); sha256 {b.get('sha256', '')[:12]}")
+                     f"flavour {fl}: 'FlexNet: ' strings {cnt} (silent <= 6); sha256 {b.get('sha256', '')[:12]}")
         cfgs = dict(self.pf.get("cfg", {}))
         cfgs.update(self.pf.get("hosts", {}).get("cfg", {}))
         for n, c in cfgs.items():
