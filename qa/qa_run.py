@@ -70,8 +70,10 @@ class Campaign:
         rec = {"t": t, "utc": utc(t), "tag": tag,
                "t_rel_min": round((t - self.t0) / 60, 1) if self.t0 else None}
         calls = self.nodes("linbpq") + self.nodes("xnet")
+        nh = self.cfg.get("inter_node", {}).get("next_hop", {})
         res = await asyncio.gather(*(L.snap_node(self.nodes_yaml, c, self.cfg["nodes"][c]["kind"],
-                                                 self.tm["node_timeout_s"]) for c in calls))
+                                                 self.tm["node_timeout_s"], tuple(nh.get(c, {})))
+                                     for c in calls))
         rec["nodes"] = dict(zip(calls, res))
         for c in self.nodes("flexnetd"):
             rec["nodes"][c] = L.gw_flexnetd_state(self.cfg["nodes"][c]["state_dir"])
