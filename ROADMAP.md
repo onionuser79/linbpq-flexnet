@@ -4,12 +4,7 @@
 [RELEASE_NOTES.md](RELEASE_NOTES.md).
 
 The node is a correct FlexNet participant and, when configured to, a
-router for everything it can carry, with per-link routing policy. The
-next releases close the gap to the network-management side of the
-dedicated routers: seeing what the routing is doing, managing links
-without a restart, and settling the remaining interoperability
-questions. Features are taken from the (X)Net 1.38 manual where (X)Net
-documents them; section numbers below refer to that manual.
+router for everything it can carry, with per-link routing policy. 
 
 ## Next
 
