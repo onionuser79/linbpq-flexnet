@@ -56,3 +56,11 @@ None.
 ## Recommendation
 Release v2.13.0: no finding is in our code. Before the next campaign, make the RC-06/RC-07 upstream
 change and replace IR0AAB-2 in the harness, so a scorer NO-GO again means a problem in our code.
+
+## Addendum 2026-12-24 — harness changes (matrix 2026-12-24.1)
+Both proposals done: RC-06/RC-07 list events the reference observer shows too as "upstream" and do not
+score them; IK6IHL-6 replaces IR0AAB-2 in `path_queries`. Re-scored with the new scorer (scratch copy,
+committed scorecard left as printed): CONDITIONAL, PASS 76 / WARN 5 / FAIL 0. The remaining RC-06 WARN
+is IR2UFV 05:20Z NC2C. The trace shows a cost-0 withdrawal from -14, but -14 had advertised it again
+before the harness read -14, so the same-snapshot rule cannot see it.
+No new campaign run (Marco, 2026-12-24): the next campaign uses this matrix.

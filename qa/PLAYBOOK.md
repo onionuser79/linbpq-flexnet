@@ -147,8 +147,8 @@ legitimately lacks are excluded: its own call, the reference's own call
 | RC-03 | \|Σ FL Routes − D rows\| / D rows | ≤ 1 % / ≤ 3 % | the two internal views must agree (B-2) |
 | RC-04 | median cost ratio vs reference; outliers (> 3× and > 20) | ≤ 2.0 and ≤ 2 / ≤ 3.0 and ≤ 6 | inflated costs push traffic away from us |
 | RC-05 | base calls whose SSID-range set differs from the reference (same exclusion as RC-02) | 0 / 3 | neighbour entry clobbering a range (B-3) |
-| RC-06 | rows that vanish and return between samples, per 6 h | 0 / 2 | false withdrawals (B-1: 139 prunes/h) |
-| RC-07 | rows climbing ≥ 3 samples in a row to ≥ 4× their minimum | 0 / 2 | count-to-infinity |
+| RC-06 | rows that vanish and return between samples, per 6 h; a row the reference observer (-14) also lacks in that snapshot is listed as upstream and not scored | 0 / 2 | false withdrawals (B-1: 139 prunes/h) |
+| RC-07 | rows climbing ≥ 3 samples in a row to ≥ 4× their minimum; a climb the reference observer shows too is listed as upstream and not scored | 0 / 2 | count-to-infinity |
 | RC-08 | a node holding a route to itself | 0 | never offer a neighbour its own call |
 | RC-09 | drift of the reference's cost for each of our nodes | ≤ 10 / ≤ 50 | our link-time / keepalive cadence as (X)Net sees it |
 | RC-10 | routing between our nodes: share of samples in which each observer (our three nodes + IW2OHX-14; IW2OHX-1 and IQ2LB informational) holds every call the other nodes offer (`inter_node.targets`: node calls, -4's range and externals) — worst target | ≥ 98 % / ≥ 90 % | the nodes must reach each other, not only the reference's stations (added 2026-12-23) |
@@ -183,7 +183,10 @@ legitimately lacks are excluded: its own call, the reference's own call
 Defined in `qa_config.json` (`outbound`, `transit`, `path_queries`).
 Chosen so that each code path the releases touched has at least one test.
 
-Matrix **2026-12-23.1** = 2026-11-18.1 (topology after the 2026-11-03 station
+Matrix **2026-12-24.1** = 2026-12-23.1 with path query IR0AAB-2 (gone from the
+network) replaced by IK6IHL-6, and RC-06/RC-07 no longer scoring events the
+reference observer shows too (upstream withdrawals and climbs; the v2.13.0 soak
+failed RC-06 on those alone). 2026-12-23.1 = 2026-11-18.1 (topology after the 2026-11-03 station
 redesign) plus the `inter_node` expectations for RC-10..12; scorecards of
 2026-11-18.1 lack those three checks, the rest is comparable. Matrix 2026-10-12.1
 is not comparable. IW2OHX-4 is the only LinBPQ
@@ -368,7 +371,8 @@ not re-file:
   (cost 0 = withdrawal since v2.11); a finding only if a withdrawn
   destination is never offered again while its path exists.
 - Count-to-infinity climbs on -4's KISS side (N4FLA 0-4, WA2UPK 2-4 cost
-  in the hundreds, K1YMI) originate outside our nodes (RC-07 WARN).
+  in the hundreds, K1YMI) originate outside our nodes; since matrix
+  2026-12-24.1 RC-07 lists them as upstream when -14 climbs too.
 - IR2UFV's `F>` links: L2 forwarding counters stay 0 by design.
 - IW2OHX-4 restarts only with Marco's OK (splitter check); -14 relinks
   take 40 s – 5 min after any LinBPQ restart.

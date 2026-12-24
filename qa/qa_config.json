@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "comment": "FlexNet QA harness configuration. Station-specific. Change it only on a topology change, bump 'matrix_version', and say so in the campaign notes: scorecards with different matrix_version values are not comparable.",
-  "matrix_version": "2026-12-23.1",
+  "matrix_version": "2026-12-24.1",
   "reference_node": "IW2OHX-14",
   "nodes": {
     "IW2OHX-13": {"kind": "linbpq", "host": "gw", "dir": "/home/bpq", "flavour": "silent"},
@@ -68,7 +68,7 @@
 
   "path_queries": {
     "from": ["IW2OHX-13", "IR2UFV", "IW2OHX-4"],
-    "dests": ["DK0WUE", "PE1FAM", "IK1NHL-4", "IR0AAB-2", "W2KPQ-8"],
+    "dests": ["DK0WUE", "PE1FAM", "IK1NHL-4", "IK6IHL-6", "W2KPQ-8"],
     "wait_s": 30
   },
 
