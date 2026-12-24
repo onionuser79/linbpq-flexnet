@@ -7,7 +7,7 @@ command details are in [README.md](README.md); protocol details in
 
 | Version | Date | LinBPQ base | Highlights |
 |---|---|---|---|
-| [2.13.0](#v2130--2026-12-23) | 2026-12-23 | 6.0.26.7 | `FLINK`: FlexNet links added and removed at runtime; table sizes set in `bpq32.cfg` |
+| [2.13.0](#v2130--2026-12-24) | 2026-12-24 | 6.0.26.7 | `FLINK`: FlexNet links added and removed at runtime; table sizes set in `bpq32.cfg` |
 | [2.12.1](#v2121--2026-12-21) | 2026-12-21 | 6.0.26.7 | Split horizon lets a much cheaper route through; upstream rebase |
 | [2.12.0](#v2120--2026-12-08) | 2026-12-08 | 6.0.26.1 | `FLRESET`, `C` falls back to FlexNet, SABM collision recovery |
 | [2.12.0-rc1](#v2120-rc1--2026-12-08) | 2026-12-08 | 6.0.26.1 | `FLRESET`, `C` falls back to FlexNet, SABM collision recovery (release candidate) |
@@ -51,7 +51,7 @@ command details are in [README.md](README.md); protocol details in
 
 ---
 
-## v2.13.0 — 2026-12-23
+## v2.13.0 — 2026-12-24
 
 **FlexNet links can be added, changed and removed while the node runs,
 and the table sizes are set in `bpq32.cfg`.**
