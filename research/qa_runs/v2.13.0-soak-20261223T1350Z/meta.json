@@ -1,0 +1,44 @@
+{
+ "label": "v2.13.0",
+ "profile": "soak",
+ "launched": "2026-12-23T13:50:46Z",
+ "argv": [
+  "/home/iw2ohx/qa/bin/qa_run.py",
+  "--profile",
+  "soak",
+  "--label",
+  "v2.13.0",
+  "--out",
+  "/home/iw2ohx/qa/runs/v2.13.0-soak-20261223T1350Z",
+  "--hosts-json",
+  "/home/iw2ohx/qa/runs/v2.13.0-soak-20261223T1350Z/hosts.json",
+  "--expect-version",
+  "v2.13.0"
+ ],
+ "host": "iw2ohx",
+ "pid": 3781334,
+ "schedule": {
+  "duration_min": 1440,
+  "snapshot_every_min": 20,
+  "connect_at_min": [
+   10,
+   360,
+   720,
+   1080,
+   1420
+  ],
+  "pathq_at_min": [
+   40,
+   700,
+   1380
+  ],
+  "stall_watch": true,
+  "use": "minor/major releases and any change to session or advertisement code"
+ },
+ "gate": {
+  "passed": true,
+  "waited_s": 569
+ },
+ "t0": 1798034420.8620896,
+ "t0_utc": "2026-12-23T14:00:20Z"
+}
