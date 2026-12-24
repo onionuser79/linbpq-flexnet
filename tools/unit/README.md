@@ -178,6 +178,21 @@ bash tools/unit/run_replace_file.sh
 WIN_HOST=winbox bash tools/unit/run_replace_file.sh
 ```
 
+## test_logrotate.c
+
+Debug-trace rotation (`FLEXNETLOGSIZE` / `FLEXNETLOGKEEP`): the byte
+count matches the file, rotation at the limit, `keep` generations and no
+more, limit 0 never rotates, an external `copytruncate` does not trigger
+an early rotation (POSIX only), and a failed rename empties the file and
+says so. Like `run_replace_file.sh`, `WIN_HOST=<ssh host>` also runs the
+Windows build, where an open file cannot be renamed and text mode would
+make the count drift — both were caught there and not on POSIX.
+
+```sh
+bash tools/unit/run_logrotate.sh
+WIN_HOST=winbox bash tools/unit/run_logrotate.sh
+```
+
 ## test_crossport.c
 
 v2.6 cross-port L2 forwarding, end to end: `FlexNet_L2Transit()` and

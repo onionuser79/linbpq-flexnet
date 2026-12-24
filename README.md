@@ -155,10 +155,12 @@ The binary is `./linbpq`. Three build flavours are available:
 | `make EXTRA_CFLAGS=-DFLEXNET_PROD=1` | **Silent** — recommended for production. Only operator warnings are printed. |
 | `make flexdebug` | Informational messages plus a per-frame protocol trace, also written to `/tmp/flexnet_axudp.log`. For troubleshooting. |
 
-The node never rotates `/tmp/flexnet_axudp.log`, and on a busy node it grows by
-megabytes a day. If a debug build runs for long, rotate it with logrotate's
-`copytruncate` (the file is held open in append mode, so truncating it is safe);
-where `/tmp` is world-writable, the rule also needs `su root root`.
+A debug build rotates `/tmp/flexnet_axudp.log` itself, on Linux and on
+Windows: at 20 MB the file becomes `flexnet_axudp.log.1`, the previous `.1`
+becomes `.2`, and so on; two old files are kept by default. Size and count are
+set with [`FLEXNETLOGSIZE` and `FLEXNETLOGKEEP`](#debug-trace-rotation-flexnetlogsize-flexnetlogkeep).
+Each file starts with a `LOG-OPEN` line carrying the date, which the
+per-line `HH:MM:SS` stamps lack. A release build never opens the file.
 
 Two build pitfalls:
 
@@ -421,6 +423,8 @@ by a space, `=` or `:`. Boolean values: `YES`/`NO`, `ON`/`OFF`, `1`/`0`,
 | `FLEXNETMAXDESTS n` | `2000` | Destination table rows (100–20000) |
 | `FLEXNETMAXROUTES n` | `256` | Destinations learned from, and advertised to, each neighbour (64 up to `FLEXNETMAXDESTS`) |
 | `FLEXNETMAXCIRCUITS n` | `128` | Sessions carried through the node at once (16–2048) |
+| `FLEXNETLOGSIZE n` | `20` | Debug builds: rotate the trace file at n MB (0 = never, up to 1024) |
+| `FLEXNETLOGKEEP n` | `2` | Debug builds: rotated trace files kept (1–9) |
 
 Port-level: the `F` flag on an AXUDP `MAP` entry, with optional
 [per-link routing options](#per-link-routing-options); `FLEXNET=` and
@@ -753,12 +757,36 @@ the new route (the advertised table also says so on the console).
 - The AXUDP driver's `MAP` table holds up to 128 entries per port; that
   limit is LinBPQ's.
 
+### Debug trace rotation: `FLEXNETLOGSIZE`, `FLEXNETLOGKEEP`
+
+```
+FLEXNETLOGSIZE 50   ; rotate /tmp/flexnet_axudp.log at 50 MB  (default 20, 0 = never)
+FLEXNETLOGKEEP 4    ; keep .1 to .4                           (default 2)
+```
+
+Only a debug build (`make flexdebug`) writes the trace. When the file
+reaches `FLEXNETLOGSIZE` MB the node closes it, renames it to `.1` (the
+older files move up one, the oldest is deleted) and starts a new one. The
+largest disk use is therefore about `FLEXNETLOGSIZE × (FLEXNETLOGKEEP + 1)`
+MB; where `/tmp` is a RAM disk, that is memory.
+
+- Each file starts with `LOG-OPEN <date> <version> rotate=<MB>MB keep=<n>`
+  and why it opened (`start`, `rotated`).
+- If the rename fails (on Windows, another program holding the file open
+  without sharing it), the node empties the file instead and writes
+  `LOG-ROTATE-FAILED error=<code>`, so the size stays bounded.
+- An external logrotate `copytruncate` rule keeps working, but it writes
+  the same `.1`, `.2` names: use one or the other. To keep logrotate, set
+  `FLEXNETLOGSIZE 0`.
+- Out-of-range values are clamped and reported on the console, as for the
+  table sizes.
+
 ### Compile-time switches
 
 | Switch | Default | Effect |
 |---|---|---|
 | `FLEXNET_PROD` | 0 | 1 = silent console (see [Build](#4-build)) |
-| `FLEXNET_DEBUG` | 0 | 1 = per-frame trace to console and `/tmp/flexnet_axudp.log` (the `flexdebug` target) |
+| `FLEXNET_DEBUG` | 0 | 1 = per-frame trace to console and `/tmp/flexnet_axudp.log`, size-rotated (the `flexdebug` target) |
 
 ---
 

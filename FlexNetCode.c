@@ -1608,40 +1608,156 @@ static void flex_normalize_callsign(const unsigned char * ax25_callsign,
 
 /* ── AXUDP Traffic Logger ───────────────────────────────────────────── */
 /*
- * Writes timestamped traffic log to /tmp/flexnet_axudp.log
+ * Writes timestamped traffic log to FLEXNET_LOG_FILE (debug builds only).
  * Called from bpqaxip.c and L2Code.c at key decision points.
+ *
+ * Size-rotated by the node itself (FLEXNETLOGSIZE / FLEXNETLOGKEEP): the
+ * Windows build has no logrotate, and a busy debug node grows the trace by
+ * megabytes a day. Rotation closes the file before renaming it because
+ * Windows refuses to rename an open file. An external copytruncate
+ * (logrotate) still works: the stream is O_APPEND, and the byte count is
+ * re-synced from ftell() before a rotation, so a truncated file is not
+ * rotated early.
  */
 
-static FILE * flexlog_fp = NULL;
+#define FLEXNET_LOG_FILE            "/tmp/flexnet_axudp.log"
+#define FLEXNET_LOG_SIZE_MB_DEFAULT 20
+#define FLEXNET_LOG_SIZE_MB_MAX     1024  /* MB << 20 must fit a 32-bit long */
+#define FLEXNET_LOG_KEEP_DEFAULT    2
+#define FLEXNET_LOG_KEEP_MAX        9
 
-static void flexlog_open(void)
+struct FLEX_LOGFILE
 {
-    if (!flexlog_fp)
+    const char * path;
+    FILE * fp;
+    long written;   /* bytes in the file, as far as we know */
+    long limit;     /* rotate at this size; <= 0 = never */
+    int keep;       /* rotated generations kept: path.1 .. path.keep */
+};
+
+static int flex_replace_file(const char * from, const char * to);
+
+static int g_flexlog_size_mb = FLEXNET_LOG_SIZE_MB_DEFAULT;
+static int g_flexlog_keep = FLEXNET_LOG_KEEP_DEFAULT;
+static struct FLEX_LOGFILE g_flexlog = { FLEXNET_LOG_FILE, NULL, 0, 0, 0 };
+
+/* "HH:MM:SS " + message + newline; returns bytes written (0 on error). */
+static long flex_logfile_vline(FILE * fp, const char * format, va_list args)
+{
+    time_t now = time(NULL);
+    struct tm * tm = localtime(&now);
+    int a = fprintf(fp, "%02d:%02d:%02d ",
+                    tm ? tm->tm_hour : 0, tm ? tm->tm_min : 0,
+                    tm ? tm->tm_sec : 0);
+    int b = vfprintf(fp, format, args);
+    int c = fputc('\n', fp) == EOF ? -1 : 1;
+    if (a < 0 || b < 0 || c < 0) return 0;
+    return (long)a + b + c;
+}
+
+static long flex_logfile_line(FILE * fp, const char * format, ...)
+{
+    va_list args;
+    va_start(args, format);
+    long n = flex_logfile_vline(fp, format, args);
+    va_end(args);
+    return n;
+}
+
+/*
+ * Shift path.(keep-1) -> path.keep, ..., path -> path.1. The oldest
+ * generation is overwritten. Missing older generations are normal.
+ * @return 0 when path became path.1, else the flex_replace_file() error.
+ */
+static int flex_logfile_shift(const char * path, int keep)
+{
+    char from[300], to[300];
+    for (int k = keep; k >= 2; k--)
     {
-        flexlog_fp = fopen("/tmp/flexnet_axudp.log", "a");
-        if (flexlog_fp)
-            setvbuf(flexlog_fp, NULL, _IOLBF, 0);  /* line buffered */
+        int nf = snprintf(from, sizeof(from), "%s.%d", path, k - 1);
+        int nt = snprintf(to, sizeof(to), "%s.%d", path, k);
+        if (nf < 0 || nt < 0 || (size_t)nf >= sizeof(from) ||
+            (size_t)nt >= sizeof(to))
+            return -ENAMETOOLONG;
+        /* Ignored: a generation not yet created fails with ENOENT. */
+        (void)flex_replace_file(from, to);
     }
+    int n = snprintf(to, sizeof(to), "%s.1", path);
+    if (n < 0 || (size_t)n >= sizeof(to)) return -ENAMETOOLONG;
+    return flex_replace_file(path, to);
+}
+
+/* Open and stamp the first line with the date, which the
+   per-line HH:MM:SS stamps lack. `why` says what opened it. Binary mode:
+   Windows text mode writes LF as CRLF and the byte count would drift.
+   @return 0 on success, -1 if the file cannot be opened. */
+static int flex_logfile_open(struct FLEX_LOGFILE * lf, const char * mode,
+                             const char * why)
+{
+    lf->fp = fopen(lf->path, mode);
+    if (!lf->fp) return -1;
+    setvbuf(lf->fp, NULL, _IOLBF, 0);
+    lf->written = 0;
+    if (fseek(lf->fp, 0, SEEK_END) == 0)
+    {
+        long pos = ftell(lf->fp);
+        if (pos > 0) lf->written = pos;
+    }
+    time_t now = time(NULL);
+    struct tm * tm = localtime(&now);
+    char date[16] = "?";
+    if (tm) strftime(date, sizeof(date), "%Y-%m-%d", tm);
+    lf->written += flex_logfile_line(lf->fp,
+        "LOG-OPEN %s %s rotate=%ldMB keep=%d (%s)", date,
+        FLEXNET_VERSION_STR, lf->limit > 0 ? lf->limit >> 20 : 0L,
+        lf->keep, why);
+    return 0;
+}
+
+/* Close, shift the generations, reopen. If the shift fails (on Windows,
+   another process holding the file without share-delete) the file is
+   truncated instead: a bounded trace is the promise, not its history. */
+static void flex_logfile_rotate(struct FLEX_LOGFILE * lf)
+{
+    fclose(lf->fp);
+    lf->fp = NULL;
+    int rc = flex_logfile_shift(lf->path, lf->keep);
+    if (flex_logfile_open(lf, rc == 0 ? "ab" : "wb",
+                          rc == 0 ? "rotated" : "rotate failed, truncated") != 0)
+        return;
+    if (rc != 0)
+        lf->written += flex_logfile_line(lf->fp, "LOG-ROTATE-FAILED error=%d",
+                                         -rc);
+}
+
+/* After a line of n bytes: rotate when the file reached its limit. */
+static void flex_logfile_account(struct FLEX_LOGFILE * lf, long n)
+{
+    if (n > 0) lf->written += n;
+    if (lf->limit <= 0 || lf->written < lf->limit) return;
+    long pos = ftell(lf->fp);
+    if (pos >= 0 && pos < lf->limit)
+    {
+        lf->written = pos;  /* truncated behind our back (copytruncate) */
+        return;
+    }
+    flex_logfile_rotate(lf);
 }
 
 void FlexNet_Log(const char * format, ...)
 {
     if (!FLEXNET_DEBUG) return;
-    flexlog_open();
-    if (!flexlog_fp) return;
+    /* Re-read every line: bpq32.cfg is parsed after the first lines. */
+    g_flexlog.limit = (long)g_flexlog_size_mb << 20;
+    g_flexlog.keep = g_flexlog_keep;
+    if (!g_flexlog.fp && flex_logfile_open(&g_flexlog, "ab", "start") != 0)
+        return;
 
-    /* Timestamp */
-    time_t now = time(NULL);
-    struct tm * tm = localtime(&now);
-    fprintf(flexlog_fp, "%02d:%02d:%02d ",
-            tm->tm_hour, tm->tm_min, tm->tm_sec);
-
-    /* Message */
     va_list args;
     va_start(args, format);
-    vfprintf(flexlog_fp, format, args);
+    long n = flex_logfile_vline(g_flexlog.fp, format, args);
     va_end(args);
-    fprintf(flexlog_fp, "\n");
+    flex_logfile_account(&g_flexlog, n);
 }
 
 /* Decode an AX.25 frame header for logging: from, to, digis, ctl, pid */
@@ -3260,6 +3376,12 @@ static void flex_load_config(void)
             continue;
         if (flex_parse_size_line(line, "FLEXNETMAXROUTES", FLEXNET_MIN_ROUTES,
                                  FLEXNET_CAP_DESTS, &g_cfg_max_routes))
+            continue;
+        if (flex_parse_size_line(line, "FLEXNETLOGSIZE", 0,
+                                 FLEXNET_LOG_SIZE_MB_MAX, &g_flexlog_size_mb))
+            continue;
+        if (flex_parse_size_line(line, "FLEXNETLOGKEEP", 1,
+                                 FLEXNET_LOG_KEEP_MAX, &g_flexlog_keep))
             continue;
         if (flex_parse_size_line(line, "FLEXNETMAXCIRCUITS",
                                  FLEXNET_MIN_CIRCUITS, FLEXNET_CAP_CIRCUITS,

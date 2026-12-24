@@ -551,6 +551,16 @@ Three compile-time switches, and the way to set them is not obvious:
   first v2.13.0 build freed the slot at once and its DISC went to -14
   (found in the post-deploy test, 2026-12-23). BPQ upper-cases the command line, so host
   names arrive upper-case (harmless for DNS).
+- **Debug trace self-rotates (unreleased, after v2.13.0)**: `FlexNet_Log` →
+  `struct FLEX_LOGFILE` g_flexlog; `FLEXNETLOGSIZE` MB (default 20, 0 = off)
+  / `FLEXNETLOGKEEP` (default 2). Close BEFORE rename (Windows cannot rename
+  an open file) and binary mode (text mode CRLF made the byte count drift) —
+  both only failed on Windows: run `WIN_HOST=iw2ohx-bpq
+  tools/unit/run_logrotate.sh`. Byte count re-synced from `ftell` before
+  rotating, so gw's logrotate `copytruncate` does not trigger an early
+  rotation — but both write `.1`/`.2`: when this ships to IR2UFV, drop
+  iw2ohx-gw-ops `logrotate/flexnet-axudp` or set `FLEXNETLOGSIZE 0`. Each file
+  now opens with a dated `LOG-OPEN` line (helps the time-only-stamp trap).
 - `ConvFromAX25()` writes **more than 10 chars**. Normalised-callsign buffers
   are `char buf[20]`, never `char buf[FLEXNET_MAX_CALLSIGN]` — a real overflow
   was fixed from getting this wrong.

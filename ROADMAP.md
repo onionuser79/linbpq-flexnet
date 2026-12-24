@@ -17,7 +17,6 @@ Nothing scheduled; candidates below.
 | **`C` chooses NET/ROM or FlexNet by cost** | Today NET/ROM is tried first and FlexNet only after it fails, so a slow working NET/ROM path wins and a dead one costs the user the NET/ROM retry time | A defined conversion between NET/ROM quality and FlexNet link time |
 | **Half-open link after our own restart** | A neighbour that kept its link up while the node restarted (seen with WAMPES) can stay connected on its side while the node has no link, until the neighbour gives up | A capture of what the neighbour sends meanwhile |
 | **Per-hop acknowledgement** of forwarded sessions, as (X)Net does | Users through the node would no longer pay the whole path's round trip in every retry timer | Needs a capture of frame loss through an (X)Net path first |
-| Built-in rotation of `/tmp/flexnet_axudp.log` | Debug builds grow the log without limit; logrotate `copytruncate` covers it on Linux (README *Build*), but Windows has no logrotate. Release builds never open the log, and the v2.11 route-event log reduces the need for debug builds | An operator who needs to run a debug build on Windows for long periods |
 
 ## Considered and not planned
 

@@ -51,6 +51,18 @@ command details are in [README.md](README.md); protocol details in
 
 ---
 
+## Unreleased
+
+- **The debug trace rotates itself**, on Linux and on Windows:
+  `/tmp/flexnet_axudp.log` becomes `.1` at `FLEXNETLOGSIZE` MB (default
+  20, 0 = never) and `FLEXNETLOGKEEP` old files are kept (default 2).
+  Each file starts with a dated `LOG-OPEN` line. Debug builds only; a
+  release build still never opens the file.
+
+**Upgrade:** a node that rotates the trace with logrotate should either
+drop that rule or set `FLEXNETLOGSIZE 0`: both write `.1`, `.2`. No wire
+change.
+
 ## v2.13.0 — 2026-12-24
 
 **FlexNet links can be added, changed and removed while the node runs,

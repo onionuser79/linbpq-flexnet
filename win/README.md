@@ -11,8 +11,9 @@ machine or Visual Studio is needed to build it.
 > with FlexNet links over AXUDP and over KISS on serial COM ports to
 > (X)Net and LinBPQ neighbours. No autostart is provided: where the KISS
 > COM ports go through a serial port splitter, start LinBPQ by hand once
-> the splitter is confirmed running. The debug build's `flexnet_axudp.log`
-> is not rotated (no logrotate on Windows), so prefer the release build.
+> the splitter is confirmed running. The debug build rotates its
+> `flexnet_axudp.log` itself (`FLEXNETLOGSIZE`, `FLEXNETLOGKEEP`), so it
+> can run for long periods; the release build writes no trace at all.
 
 ## Requirements
 
@@ -105,4 +106,6 @@ built in (upstream defines `NOMQTT`), and with three further differences:
 
 - The debug build writes its trace to `/tmp/flexnet_axudp.log`, which on
   Windows means `\tmp` on the current drive; create that directory to
-  get the log.
+  get the log. It is rotated by size like on Linux; a viewer that holds
+  the file open without sharing it makes the rotation fail, and the file
+  is then emptied instead (`LOG-ROTATE-FAILED`).
