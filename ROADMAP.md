@@ -17,6 +17,9 @@ Nothing scheduled; candidates below.
 | **`C` chooses NET/ROM or FlexNet by cost** | Today NET/ROM is tried first and FlexNet only after it fails, so a slow working NET/ROM path wins and a dead one costs the user the NET/ROM retry time | A defined conversion between NET/ROM quality and FlexNet link time |
 | **Half-open link after our own restart** | A neighbour that kept its link up while the node restarted (seen with WAMPES) can stay connected on its side while the node has no link, until the neighbour gives up | A capture of what the neighbour sends meanwhile |
 | **Per-hop acknowledgement** of forwarded sessions, as (X)Net does | Users through the node would no longer pay the whole path's round trip in every retry timer | Needs a capture of frame loss through an (X)Net path first |
+| **FlexNet link through a digipeater**, as (X)Net's `ro flexnet add [<opt>] <port> <call> [<viacall>]` (§4.3.24.3.1) | Peer with a FlexNet node that is not heard directly, e.g. an RF neighbour behind a plain digipeater; `MAP … F`, `FLEXNETLINK=` and `FLINK` take only a direct neighbour today, so `FLINK DEL` and `FLRESET` need the via as well | A neighbour that is reachable only through a digipeater |
+| **External station through a digipeater**, as (X)Net's `ro local add <port> <call> <viacall> d` (§4.3.24.4.1) | Advertise a BBS, cluster or weather station that the port does not hear directly; `FLEXNETEXTERNAL call port` is direct only. Reuses the via handling of the item above | The via link above, or a request for such a station |
+| **Monitor limited to FlexNet frames**, as (X)Net's monitor `-p CE` (minor) | Since v2.11.7 the monitor decodes FlexNet frames; showing only PID `CE` would make routing traffic easier to follow on a busy port | A debugging session that needs it |
 
 ## Considered and not planned
 
