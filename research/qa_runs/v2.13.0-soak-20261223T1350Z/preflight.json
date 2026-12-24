@@ -1,0 +1,64 @@
+{
+ "utc": "2026-12-23T13:50:46Z",
+ "label": "v2.13.0",
+ "profile": "soak",
+ "matrix_version": "2026-12-23.1",
+ "expect_version": "v2.13.0",
+ "versions": {
+  "IW2OHX-13": {
+   "raw": "BPQBOL:IW2OHX-13} Version 6.0.26.7 (64 bit) and FlexNet v2.13.0\r\n",
+   "flexnet": "v2.13.0"
+  },
+  "IR2UFV": {
+   "raw": "UFVBPQ:IR2UFV} Version 6.0.26.7 (64 bit) and FlexNet v2.13.0\r\n",
+   "flexnet": "v2.13.0"
+  },
+  "IW2OHX-4": {
+   "raw": "BOLFLX:IW2OHX-4} Version 6.0.26.7 and FlexNet v2.13.0\r\n",
+   "flexnet": "v2.13.0"
+  }
+ },
+ "binaries": {
+  "IW2OHX-13": {
+   "path": "/home/bpq/linbpq",
+   "sha256": "e0f74bffcbb5f75f441ddf39b62b23769843c0ebbc661d5ae81c2d5cc1ae012c",
+   "flexnet_strings": 6
+  },
+  "IR2UFV": {
+   "path": "/home/bpq-ufv/linbpq",
+   "sha256": "8d0a6bfeca26680bc1f6ace965bc40c437989549ab922290433bd0994525dd7b",
+   "flexnet_strings": 101
+  }
+ },
+ "cfg": {
+  "IW2OHX-13": {
+   "DisconnectOnClose=0": true,
+   "OnlyVer2point0=1": true,
+   "readable": true
+  },
+  "IR2UFV": {
+   "DisconnectOnClose=0": true,
+   "OnlyVer2point0=1": true,
+   "readable": true
+  }
+ },
+ "gw_crontab": [
+  "*/5 * * * * /usr/local/bin/ping-iw2ohx2.sh",
+  "*/15 * * * * cd /home/iw2ohx/station-dashboard && PYTHONPATH=/home/iw2ohx/pr-digi-mcp/src PYTHON_KEYRING_BACKEND=keyring.backends.null.Keyring /home/iw2ohx/pr-digi-mcp/.venv/bin/python run.py --out /var/www/html/pr_digi_status.html >> /home/iw2ohx/station-dashboard/run.log 2>&1",
+  "*/10 * * * * cd /home/iw2ohx/xnet-web-status && PYTHONPATH=/home/iw2ohx/pr-digi-mcp/src PYTHON_KEYRING_BACKEND=keyring.backends.null.Keyring /home/iw2ohx/pr-digi-mcp/.venv/bin/python gen_xnet_status.py --out-dir /var/www/html >> /home/iw2ohx/xnet-web-status/run.log 2>&1",
+  "*/10 * * * * /home/iw2ohx/bpq-traffic/venv/bin/python /home/iw2ohx/bpq-traffic/report.py --db /home/iw2ohx/bpq-traffic/traffic.db --out /var/www/html/bpq_traffic.json >> /home/iw2ohx/bpq-traffic/report.log 2>&1"
+ ],
+ "hosts": {
+  "cfg": {
+   "IW2OHX-4": {
+    "DisconnectOnClose=0": true,
+    "OnlyVer2point0=1": true,
+    "readable": true
+   }
+  },
+  "macmini_launchagents_iw2ohx": 14,
+  "macmini_utc": "2026-12-23T13:50:45Z"
+ },
+ "debug_log_offset": 1763120,
+ "debug_log_rot_ino": 379156
+}

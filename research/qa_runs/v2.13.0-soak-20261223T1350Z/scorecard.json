@@ -1,0 +1,812 @@
+{
+ "label": "v2.13.0",
+ "profile": "soak",
+ "t0_utc": "2026-12-23T14:00:20Z",
+ "t_end_utc": null,
+ "hours": 18.33,
+ "samples": 56,
+ "matrix_version": "2026-12-23.1",
+ "verdict": "NO-GO",
+ "counts": {
+  "PASS": 71,
+  "INFO": 12,
+  "SKIP": 3,
+  "WARN": 8,
+  "FAIL": 2
+ },
+ "checks": [
+  {
+   "id": "PF-01",
+   "scope": "all",
+   "value": {
+    "IW2OHX-13": "v2.13.0",
+    "IR2UFV": "v2.13.0",
+    "IW2OHX-4": "v2.13.0"
+   },
+   "status": "PASS",
+   "detail": "expected v2.13.0; mismatched {}",
+   "gate": true
+  },
+  {
+   "id": "PF-02",
+   "scope": "IW2OHX-13",
+   "value": 6,
+   "status": "PASS",
+   "detail": "flavour silent: 'FlexNet: ' strings 6 (silent <= 6); sha256 e0f74bffcbb5",
+   "gate": true
+  },
+  {
+   "id": "PF-02",
+   "scope": "IR2UFV",
+   "value": 101,
+   "status": "PASS",
+   "detail": "flavour flexdebug: 'FlexNet: ' strings 101 (silent <= 6); sha256 8d0a6bfeca26",
+   "gate": true
+  },
+  {
+   "id": "PF-03",
+   "scope": "IW2OHX-13",
+   "value": "DisconnectOnClose=0",
+   "status": "PASS",
+   "detail": "",
+   "gate": true
+  },
+  {
+   "id": "PF-03",
+   "scope": "IW2OHX-13",
+   "value": "OnlyVer2point0",
+   "status": "PASS",
+   "detail": "",
+   "gate": true
+  },
+  {
+   "id": "PF-03",
+   "scope": "IR2UFV",
+   "value": "DisconnectOnClose=0",
+   "status": "PASS",
+   "detail": "",
+   "gate": true
+  },
+  {
+   "id": "PF-03",
+   "scope": "IR2UFV",
+   "value": "OnlyVer2point0",
+   "status": "PASS",
+   "detail": "",
+   "gate": true
+  },
+  {
+   "id": "PF-03",
+   "scope": "IW2OHX-4",
+   "value": "DisconnectOnClose=0",
+   "status": "PASS",
+   "detail": "",
+   "gate": true
+  },
+  {
+   "id": "PF-03",
+   "scope": "IW2OHX-4",
+   "value": "OnlyVer2point0",
+   "status": "PASS",
+   "detail": "",
+   "gate": true
+  },
+  {
+   "id": "PF-04",
+   "scope": "gw",
+   "value": 2,
+   "status": "INFO",
+   "detail": "pollers active during the campaign (declare them with every number): */15 * * * * /home/iw2ohx/station-dashboard; */10 * * * * /home/iw2ohx/xnet-web-status",
+   "gate": false
+  },
+  {
+   "id": "PF-05",
+   "scope": "all",
+   "value": {
+    "passed": true,
+    "waited_s": 569
+   },
+   "status": "PASS",
+   "detail": "waited 569 s for links >= 900 s up",
+   "gate": true
+  },
+  {
+   "id": "LS-01",
+   "scope": "IW2OHX-13>IW2OHX-14:3",
+   "value": 0,
+   "status": "PASS",
+   "detail": "0/56 samples not CONNECTED",
+   "gate": true
+  },
+  {
+   "id": "LS-02",
+   "scope": "IW2OHX-13>IW2OHX-14:3",
+   "value": 0.0,
+   "status": "PASS",
+   "detail": "0 unexplained in 18.3 h (per 6 h: 0.0); explained: 0; ",
+   "gate": true
+  },
+  {
+   "id": "LS-01",
+   "scope": "IR2UFV>IW2OHX-14:2",
+   "value": 0,
+   "status": "PASS",
+   "detail": "0/56 samples not CONNECTED",
+   "gate": true
+  },
+  {
+   "id": "LS-02",
+   "scope": "IR2UFV>IW2OHX-14:2",
+   "value": 0.0,
+   "status": "PASS",
+   "detail": "0 unexplained in 18.3 h (per 6 h: 0.0); explained: 0; ",
+   "gate": true
+  },
+  {
+   "id": "LS-01",
+   "scope": "IR2UFV>IW2OHX-2:2",
+   "value": 0,
+   "status": "PASS",
+   "detail": "0/56 samples not CONNECTED",
+   "gate": true
+  },
+  {
+   "id": "LS-02",
+   "scope": "IR2UFV>IW2OHX-2:2",
+   "value": 0.0,
+   "status": "PASS",
+   "detail": "0 unexplained in 18.3 h (per 6 h: 0.0); explained: 0; ",
+   "gate": true
+  },
+  {
+   "id": "LS-01",
+   "scope": "IW2OHX-4>IW2OHX-14:2",
+   "value": 0,
+   "status": "PASS",
+   "detail": "0/56 samples not CONNECTED",
+   "gate": true
+  },
+  {
+   "id": "LS-02",
+   "scope": "IW2OHX-4>IW2OHX-14:2",
+   "value": 0.33,
+   "status": "WARN",
+   "detail": "1 unexplained in 18.3 h (per 6 h: 0.33); explained: 0; 2026-12-23T22:40:20Z uptime reset",
+   "gate": true
+  },
+  {
+   "id": "LS-01",
+   "scope": "IW2OHX-4>IQ2LB:3",
+   "value": 0,
+   "status": "PASS",
+   "detail": "0/56 samples not CONNECTED",
+   "gate": true
+  },
+  {
+   "id": "LS-02",
+   "scope": "IW2OHX-4>IQ2LB:3",
+   "value": 0.0,
+   "status": "PASS",
+   "detail": "0 unexplained in 18.3 h (per 6 h: 0.0); explained: 0; ",
+   "gate": true
+  },
+  {
+   "id": "LS-01",
+   "scope": "IW2OHX-4>IQ2LB:4",
+   "value": 0,
+   "status": "PASS",
+   "detail": "0/56 samples not CONNECTED",
+   "gate": true
+  },
+  {
+   "id": "LS-02",
+   "scope": "IW2OHX-4>IQ2LB:4",
+   "value": 0.0,
+   "status": "PASS",
+   "detail": "0 unexplained in 18.3 h (per 6 h: 0.0); explained: 0; ",
+   "gate": true
+  },
+  {
+   "id": "LS-03",
+   "scope": "IW2OHX-13",
+   "value": 0,
+   "status": "PASS",
+   "detail": "reaped 0 -> 0",
+   "gate": true
+  },
+  {
+   "id": "LS-03",
+   "scope": "IR2UFV",
+   "value": 0,
+   "status": "PASS",
+   "detail": "reaped 0 -> 0",
+   "gate": true
+  },
+  {
+   "id": "LS-03",
+   "scope": "IW2OHX-4",
+   "value": 1,
+   "status": "WARN",
+   "detail": "reaped 1 -> 2",
+   "gate": true
+  },
+  {
+   "id": "LS-04",
+   "scope": "IW2OHX-14 sees IW2OHX-13 (port 2)",
+   "value": {
+    "qt_p90": 1,
+    "rr_max": 0.0
+   },
+   "status": "PASS",
+   "detail": "Q/T p90 1 (max 1), rr+ max 0.0%",
+   "gate": true
+  },
+  {
+   "id": "LS-04",
+   "scope": "IW2OHX-14 sees IR2UFV (port 14)",
+   "value": {
+    "qt_p90": 1,
+    "rr_max": 0.4
+   },
+   "status": "PASS",
+   "detail": "Q/T p90 1 (max 1), rr+ max 0.4%",
+   "gate": true
+  },
+  {
+   "id": "LS-04",
+   "scope": "IW2OHX-14 sees IW2OHX-4 (port 1)",
+   "value": {
+    "qt_p90": 1,
+    "rr_max": 2.4
+   },
+   "status": "WARN",
+   "detail": "Q/T p90 1 (max 2), rr+ max 2.4%",
+   "gate": true
+  },
+  {
+   "id": "LS-04",
+   "scope": "IQ2LB sees IW2OHX-4",
+   "value": null,
+   "status": "SKIP",
+   "detail": "observer unreadable in all 56 snapshots: TimeoutError(110, \"Connect call failed ('44.134.24.18', 23)\")",
+   "gate": false
+  },
+  {
+   "id": "LS-05",
+   "scope": "IW2OHX-13>IW2OHX-14#0",
+   "value": 1.0,
+   "status": "PASS",
+   "detail": "Queued==0 in 100% of samples, max queued 0",
+   "gate": true
+  },
+  {
+   "id": "LS-05",
+   "scope": "IR2UFV>IW2OHX-2#0",
+   "value": 1.0,
+   "status": "PASS",
+   "detail": "Queued==0 in 100% of samples, max queued 0",
+   "gate": true
+  },
+  {
+   "id": "LS-05",
+   "scope": "IR2UFV>IW2OHX-14#1",
+   "value": 1.0,
+   "status": "PASS",
+   "detail": "Queued==0 in 100% of samples, max queued 0",
+   "gate": true
+  },
+  {
+   "id": "LS-05",
+   "scope": "IW2OHX-4>IQ2LB#0",
+   "value": 1.0,
+   "status": "PASS",
+   "detail": "Queued==0 in 100% of samples, max queued 0",
+   "gate": true
+  },
+  {
+   "id": "LS-05",
+   "scope": "IW2OHX-4>IQ2LB#1",
+   "value": 1.0,
+   "status": "PASS",
+   "detail": "Queued==0 in 100% of samples, max queued 0",
+   "gate": true
+  },
+  {
+   "id": "LS-05",
+   "scope": "IW2OHX-4>IW2OHX-14#2",
+   "value": 1.0,
+   "status": "PASS",
+   "detail": "Queued==0 in 100% of samples, max queued 0",
+   "gate": true
+  },
+  {
+   "id": "LS-06",
+   "scope": "IW2OHX-4>IQ2LB:3",
+   "value": 0,
+   "status": "PASS",
+   "detail": "keeper opens 1 -> 1",
+   "gate": true
+  },
+  {
+   "id": "LS-06",
+   "scope": "IW2OHX-4>IQ2LB:4",
+   "value": 0,
+   "status": "PASS",
+   "detail": "keeper opens 0 -> 0",
+   "gate": true
+  },
+  {
+   "id": "LS-07",
+   "scope": "IW2OHX-13",
+   "value": 0,
+   "status": "PASS",
+   "detail": "0 holds >= 250 ms, 0 >= 500 ms, max 0 ms",
+   "gate": true
+  },
+  {
+   "id": "LS-07",
+   "scope": "IR2UFV",
+   "value": 0,
+   "status": "PASS",
+   "detail": "0 holds >= 250 ms, 0 >= 500 ms, max 0 ms",
+   "gate": true
+  },
+  {
+   "id": "RC-01",
+   "scope": "IW2OHX-13",
+   "value": 1.0,
+   "status": "PASS",
+   "detail": "median coverage of IW2OHX-14 100.0%, worst sample 100.0%",
+   "gate": true
+  },
+  {
+   "id": "RC-01",
+   "scope": "IR2UFV",
+   "value": 1.0,
+   "status": "PASS",
+   "detail": "median coverage of IW2OHX-14 100.0%, worst sample 98.3%",
+   "gate": true
+  },
+  {
+   "id": "RC-01",
+   "scope": "IW2OHX-4",
+   "value": 1.0,
+   "status": "PASS",
+   "detail": "median coverage of IW2OHX-14 100.0%, worst sample 100.0%",
+   "gate": true
+  },
+  {
+   "id": "RC-02",
+   "scope": "IW2OHX-13",
+   "value": 0.0,
+   "status": "PASS",
+   "detail": "last sample: ",
+   "gate": true
+  },
+  {
+   "id": "RC-02",
+   "scope": "IR2UFV",
+   "value": 0.0,
+   "status": "PASS",
+   "detail": "last sample: ",
+   "gate": true
+  },
+  {
+   "id": "RC-02",
+   "scope": "IW2OHX-4",
+   "value": 0.0,
+   "status": "PASS",
+   "detail": "last sample: ",
+   "gate": true
+  },
+  {
+   "id": "RC-05",
+   "scope": "IW2OHX-13",
+   "value": 0.0,
+   "status": "PASS",
+   "detail": "last sample: ",
+   "gate": true
+  },
+  {
+   "id": "RC-05",
+   "scope": "IR2UFV",
+   "value": 0.0,
+   "status": "PASS",
+   "detail": "last sample: ",
+   "gate": true
+  },
+  {
+   "id": "RC-05",
+   "scope": "IW2OHX-4",
+   "value": 0.0,
+   "status": "PASS",
+   "detail": "last sample: ",
+   "gate": true
+  },
+  {
+   "id": "RC-04",
+   "scope": "IW2OHX-13",
+   "value": {
+    "median_ratio": 1.25,
+    "outliers": 0.0
+   },
+   "status": "PASS",
+   "detail": "median cost ratio 1.25, outliers 0.0: ",
+   "gate": true
+  },
+  {
+   "id": "RC-04",
+   "scope": "IR2UFV",
+   "value": {
+    "median_ratio": 1.25,
+    "outliers": 0.0
+   },
+   "status": "PASS",
+   "detail": "median cost ratio 1.25, outliers 0.0: ",
+   "gate": true
+  },
+  {
+   "id": "RC-04",
+   "scope": "IW2OHX-4",
+   "value": {
+    "median_ratio": 1.25,
+    "outliers": 0.0
+   },
+   "status": "PASS",
+   "detail": "median cost ratio 1.25, outliers 0.0: ",
+   "gate": true
+  },
+  {
+   "id": "RC-03",
+   "scope": "IW2OHX-13",
+   "value": 0.0,
+   "status": "PASS",
+   "detail": "median |sum(FL Routes) - D| / D = 0.0%",
+   "gate": true
+  },
+  {
+   "id": "RC-06",
+   "scope": "IW2OHX-13",
+   "value": 2.29,
+   "status": "FAIL",
+   "detail": "7 vanish-and-return: 2026-12-23T21:20:20Z K1YMI 0-15; 2026-12-24T01:00:20Z IR1UAW 8-8; 2026-12-24T01:20:20Z K1YMI 0-15; 2026-12-24T02:00:20Z K1YMI 0-15; 2026-12-24T03:20:20Z NC2C 1-9; 2026-12-24T04:20:20Z NC2C 1-9; 2026-12-24T05:40:20Z K1YMI 0-15",
+   "gate": true
+  },
+  {
+   "id": "RC-07",
+   "scope": "IW2OHX-13",
+   "value": 1,
+   "status": "WARN",
+   "detail": "NC2C 1-9 79->494",
+   "gate": true
+  },
+  {
+   "id": "RC-08",
+   "scope": "IW2OHX-13",
+   "value": 0,
+   "status": "PASS",
+   "detail": "",
+   "gate": true
+  },
+  {
+   "id": "RC-03",
+   "scope": "IR2UFV",
+   "value": 0.0,
+   "status": "PASS",
+   "detail": "median |sum(FL Routes) - D| / D = 0.0%",
+   "gate": true
+  },
+  {
+   "id": "RC-06",
+   "scope": "IR2UFV",
+   "value": 2.29,
+   "status": "FAIL",
+   "detail": "7 vanish-and-return: 2026-12-23T21:20:20Z K1YMI 0-15; 2026-12-24T01:00:20Z IR1UAW 8-8; 2026-12-24T01:20:20Z K1YMI 0-15; 2026-12-24T02:00:20Z K1YMI 0-15; 2026-12-24T03:20:20Z NC2C 1-9; 2026-12-24T04:20:20Z NC2C 1-9; 2026-12-24T05:20:20Z NC2C 1-9",
+   "gate": true
+  },
+  {
+   "id": "RC-07",
+   "scope": "IR2UFV",
+   "value": 1,
+   "status": "WARN",
+   "detail": "NC2C 1-9 79->494",
+   "gate": true
+  },
+  {
+   "id": "RC-08",
+   "scope": "IR2UFV",
+   "value": 0,
+   "status": "PASS",
+   "detail": "",
+   "gate": true
+  },
+  {
+   "id": "RC-03",
+   "scope": "IW2OHX-4",
+   "value": 0.0,
+   "status": "PASS",
+   "detail": "median |sum(FL Routes) - D| / D = 0.0%",
+   "gate": true
+  },
+  {
+   "id": "RC-06",
+   "scope": "IW2OHX-4",
+   "value": 1.96,
+   "status": "WARN",
+   "detail": "6 vanish-and-return: 2026-12-23T21:20:20Z K1YMI 0-15; 2026-12-24T01:20:20Z K1YMI 0-15; 2026-12-24T02:00:20Z K1YMI 0-15; 2026-12-24T03:20:20Z NC2C 1-9; 2026-12-24T04:20:20Z NC2C 1-9; 2026-12-24T05:40:20Z K1YMI 0-15",
+   "gate": true
+  },
+  {
+   "id": "RC-07",
+   "scope": "IW2OHX-4",
+   "value": 1,
+   "status": "WARN",
+   "detail": "NC2C 1-9 79->494",
+   "gate": true
+  },
+  {
+   "id": "RC-08",
+   "scope": "IW2OHX-4",
+   "value": 0,
+   "status": "PASS",
+   "detail": "",
+   "gate": true
+  },
+  {
+   "id": "RC-09",
+   "scope": "IW2OHX-13",
+   "value": 0,
+   "status": "PASS",
+   "detail": "IW2OHX-14 cost for IW2OHX-13: min 1 max 1",
+   "gate": true
+  },
+  {
+   "id": "RC-09",
+   "scope": "IR2UFV",
+   "value": 0,
+   "status": "PASS",
+   "detail": "IW2OHX-14 cost for IR2UFV: min 1 max 1",
+   "gate": true
+  },
+  {
+   "id": "RC-09",
+   "scope": "IW2OHX-4",
+   "value": 0,
+   "status": "PASS",
+   "detail": "IW2OHX-14 cost for IW2OHX-4: min 1 max 1",
+   "gate": true
+  },
+  {
+   "id": "RC-10",
+   "scope": "IW2OHX-13",
+   "value": 1.0,
+   "status": "PASS",
+   "detail": "worst 100.0% over 4 targets",
+   "gate": true
+  },
+  {
+   "id": "RC-10",
+   "scope": "IR2UFV",
+   "value": 1.0,
+   "status": "PASS",
+   "detail": "worst 100.0% over 4 targets",
+   "gate": true
+  },
+  {
+   "id": "RC-10",
+   "scope": "IW2OHX-4",
+   "value": 1.0,
+   "status": "PASS",
+   "detail": "worst 100.0% over 2 targets",
+   "gate": true
+  },
+  {
+   "id": "RC-10",
+   "scope": "IW2OHX-14",
+   "value": 1.0,
+   "status": "PASS",
+   "detail": "worst 100.0% over 5 targets",
+   "gate": true
+  },
+  {
+   "id": "RC-10",
+   "scope": "IW2OHX-1",
+   "value": 1.0,
+   "status": "INFO",
+   "detail": "worst 100.0% over 5 targets",
+   "gate": false
+  },
+  {
+   "id": "RC-10",
+   "scope": "IQ2LB",
+   "value": null,
+   "status": "SKIP",
+   "detail": "no readable D table",
+   "gate": false
+  },
+  {
+   "id": "RC-11",
+   "scope": "IQ2LB:IW2OHX-2",
+   "value": null,
+   "status": "SKIP",
+   "detail": "no readable D table",
+   "gate": false
+  },
+  {
+   "id": "RC-11",
+   "scope": "IW2OHX-1:IW2OHX-2",
+   "value": 0,
+   "status": "PASS",
+   "detail": "IW2OHX-2 held in 0 samples",
+   "gate": true
+  },
+  {
+   "id": "RC-11",
+   "scope": "IW2OHX-13:IW2OHX-2",
+   "value": 0,
+   "status": "PASS",
+   "detail": "IW2OHX-2 held in 0 samples",
+   "gate": true
+  },
+  {
+   "id": "RC-11",
+   "scope": "IW2OHX-14:IW2OHX-2",
+   "value": 0,
+   "status": "PASS",
+   "detail": "IW2OHX-2 held in 0 samples",
+   "gate": true
+  },
+  {
+   "id": "RC-11",
+   "scope": "IW2OHX-4:IW2OHX-2",
+   "value": 0,
+   "status": "PASS",
+   "detail": "IW2OHX-2 held in 0 samples",
+   "gate": true
+  },
+  {
+   "id": "RC-12",
+   "scope": "IW2OHX-13",
+   "value": 1.0,
+   "status": "PASS",
+   "detail": "224/224 probes on the expected next hop",
+   "gate": true
+  },
+  {
+   "id": "RC-12",
+   "scope": "IR2UFV",
+   "value": 1.0,
+   "status": "PASS",
+   "detail": "224/224 probes on the expected next hop",
+   "gate": true
+  },
+  {
+   "id": "RC-12",
+   "scope": "IW2OHX-4",
+   "value": 1.0,
+   "status": "PASS",
+   "detail": "112/112 probes on the expected next hop",
+   "gate": true
+  },
+  {
+   "id": "RE-KNOWN",
+   "scope": "IW2OHX-13>IR1UAW-10",
+   "value": false,
+   "status": "INFO",
+   "detail": "I-1 NET/ROM-first C without FlexNet fallback (ROADMAP v2.12): still fails",
+   "gate": false
+  },
+  {
+   "id": "RE-KNOWN",
+   "scope": "IW2OHX-13>IR1UAW-10",
+   "value": false,
+   "status": "INFO",
+   "detail": "I-1 NET/ROM-first C without FlexNet fallback (ROADMAP v2.12): still fails",
+   "gate": false
+  },
+  {
+   "id": "RE-KNOWN",
+   "scope": "IW2OHX-13>IR1UAW-10",
+   "value": false,
+   "status": "INFO",
+   "detail": "I-1 NET/ROM-first C without FlexNet fallback (ROADMAP v2.12): still fails",
+   "gate": false
+  },
+  {
+   "id": "RE-KNOWN",
+   "scope": "IW2OHX-13>IR1UAW-10",
+   "value": false,
+   "status": "INFO",
+   "detail": "I-1 NET/ROM-first C without FlexNet fallback (ROADMAP v2.12): still fails",
+   "gate": false
+  },
+  {
+   "id": "RE-01",
+   "scope": "all",
+   "value": 0.957,
+   "status": "PASS",
+   "detail": "88/92 first-try; failed: IW2OHX-4>C IQ2LB (90.2s: ) || IW2OHX-4>C IQ2LB (90.2s: ) || IW2OHX-4>C IQ2LB (90.1s: ) || IW2OHX-4>C IQ2LB (90.1s: )",
+   "gate": true
+  },
+  {
+   "id": "RE-01",
+   "scope": "IR2UFV",
+   "value": 1.0,
+   "status": "INFO",
+   "detail": "20/20",
+   "gate": false
+  },
+  {
+   "id": "RE-01",
+   "scope": "IW2OHX-1",
+   "value": 1.0,
+   "status": "INFO",
+   "detail": "8/8",
+   "gate": false
+  },
+  {
+   "id": "RE-01",
+   "scope": "IW2OHX-13",
+   "value": 1.0,
+   "status": "INFO",
+   "detail": "24/24",
+   "gate": false
+  },
+  {
+   "id": "RE-01",
+   "scope": "IW2OHX-14",
+   "value": 1.0,
+   "status": "INFO",
+   "detail": "12/12",
+   "gate": false
+  },
+  {
+   "id": "RE-01",
+   "scope": "IW2OHX-4",
+   "value": 0.857,
+   "status": "INFO",
+   "detail": "24/28",
+   "gate": false
+  },
+  {
+   "id": "RE-SKIP",
+   "scope": "all",
+   "value": 4,
+   "status": "INFO",
+   "detail": "IQ2LB>F3KT: harness error: TimeoutError(110, \"Connect call failed ('44.134.24.18', 23)\"); IQ2LB>F3KT: harness error: TimeoutError(110, \"Connect call failed ('44.134.24.18', 23)\"); IQ2LB>F3KT: harness error: TimeoutError(110, \"Connect call failed ('44.134.24.18', 23)\"); IQ2LB>F3KT: harness error: TimeoutError(110, \"Connect call failed ('44.134.24.18', 23)\")",
+   "gate": false
+  },
+  {
+   "id": "RE-02",
+   "scope": "axudp",
+   "value": 0.4,
+   "status": "PASS",
+   "detail": "p90 0.4s, max 61.6s over 84 connects",
+   "gate": true
+  },
+  {
+   "id": "RE-02",
+   "scope": "rf",
+   "value": 3.8,
+   "status": "PASS",
+   "detail": "p90 3.8s, max 3.8s over 4 connects",
+   "gate": true
+  },
+  {
+   "id": "RE-03",
+   "scope": "all",
+   "value": 1.0,
+   "status": "PASS",
+   "detail": "TR-4-XPORT r0: ok=True xport+9 declined+0; TR-4-XPORT r1: ok=True xport+12 declined+0; TR-4-XPORT r2: ok=True xport+13 declined+0; TR-4-XPORT r3: ok=True xport+15 declined+0",
+   "gate": true
+  },
+  {
+   "id": "RE-04",
+   "scope": "all",
+   "value": 0.8,
+   "status": "WARN",
+   "detail": "24/30 valid; IW2OHX-13>IR0AAB-2: no route line; IR2UFV>IR0AAB-2: no route line; IW2OHX-4>IR0AAB-2: no route line; IW2OHX-13>IR0AAB-2: no route line; IR2UFV>IR0AAB-2: no route line; IW2OHX-4>IR0AAB-2: no route line",
+   "gate": true
+  }
+ ]
+}

@@ -22,7 +22,7 @@ U=tools/unit
     echo 'static time_t g_port_link_scanned = 0;'
     echo 'static time_t g_ka_echo_at[FLEXNET_MAX_SESSIONS];'
     bash $U/extract.sh FlexNetCode.c \
-        FlexNet_ParseLinkOpts flex_port_key flex_port_is_flexnet \
+        FlexNet_ParseLinkOpts flex_port_key flex_port_is_flexnet flex_port_link_append \
         flex_parse_port_link flex_parse_port_block_line \
         flex_port_links_resolve flex_port_link_find FlexNet_PortLinkOpts \
         flex_l2_connected flex_port_link_open flex_port_links_keep flex_dest_cost_here \

@@ -10,6 +10,7 @@ U=tools/unit
         struct:FLEXNET_LEARNED_ROUTE struct:FLEXNET_LEARNED_STATE \
         struct:FLEXNET_DEST_ENTRY
     echo 'static struct FLEXNET_LEARNED_STATE FlexNetLearned[FLEXNET_MAX_SESSIONS];'
+    echo '#include "unit_learned_store.h"'
     echo 'static struct FLEXNET_DEST_ENTRY FlexNetDests[16];'
     echo 'static int FlexNetDestCount = 0;'
     echo 'static int g_link_opts[FLEXNET_MAX_SESSIONS];'

@@ -101,6 +101,26 @@ def parse_dests(text):
     return out
 
 
+_DX_HEAD = re.compile(r"\*\*\*\s+(\S+)\s+\((\d+)-(\d+)\)")
+_DX_ROW = re.compile(r"^ {4}(\S+)\s+(-?\d+|-) ([* ]) rx ", re.M)
+
+
+def parse_dest_alts(text):
+    """linbpq-flexnet `D <call> *` -> {"present": bool, "next_hop": call|None,
+    "offers": {neighbour: cost}}. Negative values (what we told a neighbour
+    that offers nothing) are not offers."""
+    text = (text or "").replace("\r", "\n")
+    if not _DX_HEAD.search(text):
+        return {"present": False, "next_hop": None, "offers": {}}
+    nh, offers = None, {}
+    for peer, val, star in _DX_ROW.findall(text):
+        if val.lstrip("-").isdigit() and int(val) >= 0:
+            offers[peer] = int(val)
+        if star == "*":
+            nh = peer
+    return {"present": True, "next_hop": nh, "offers": offers}
+
+
 def parse_xnet_l(text):
     """(X)Net L (or flexnetd linkstats) -> list of link rows."""
     rows = []
@@ -223,13 +243,18 @@ async def _session(cfg_all, call, fn, timeout):
         return {"error": repr(e)}
 
 
-async def snap_node(cfg_all, call, kind, timeout):
+async def snap_node(cfg_all, call, kind, timeout, dx_calls=()):
     async def linbpq(xn):
         await xn.elevate_sys()
         # "FL +": v2.9.0+ prints only the link overview for a bare FL; the
         # FlexNet detail parse_fl reads needs "+". Older builds ignore it.
-        return {"FL": await xn.run_command("FL +", idle_ms=800, max_wait_s=20),
-                "D": await xn.run_command("D", idle_ms=1000, max_wait_s=25)}
+        out = {"FL": await xn.run_command("FL +", idle_ms=800, max_wait_s=20),
+               "D": await xn.run_command("D", idle_ms=1000, max_wait_s=25)}
+        # D <call> * reads the per-neighbour table only (no path query on air)
+        if dx_calls:
+            out["DX"] = {c: await xn.run_command(f"D {c} *", idle_ms=600, max_wait_s=10)
+                         for c in dx_calls}
+        return out
 
     async def xnet(xn):
         return {"L": await xn.run_command("L", idle_ms=800, max_wait_s=20),

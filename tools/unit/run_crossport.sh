@@ -6,13 +6,16 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 U=tools/unit
 
 bash $U/extract.sh FlexNetCode.c \
-    define:FLEXNET_L2_MAX_DIGIS define:FLEXNET_MAX_L2_TRANSIT \
+    define:FLEXNET_L2_MAX_DIGIS define:FLEXNET_DEF_CIRCUITS \
     define:FLEXNET_L2_TRANSIT_LINGER define:FLEXNET_L2_TRANSIT_EVICT \
     define:FLEXNET_L2_TRANSIT_IDLE define:FLEXNET_L2_MAX_FRAME \
     define:FLEX_L2K_OTHER define:FLEX_L2K_SABM define:FLEX_L2K_DISC \
     define:FLEX_L2K_UA define:FLEX_L2K_DM \
     define:FLEX_L2S_LIVE define:FLEX_L2S_EVICTABLE define:FLEX_L2S_EXPIRED \
     struct:FLEXNET_L2_TRANSIT > $U/extracted_l2_types.inc
+# v2.13: the circuit count is a runtime limit; tests keep the default.
+printf '#define FLEXNET_MAX_L2_TRANSIT FLEXNET_DEF_CIRCUITS\nstatic int g_flex_max_circuits = FLEXNET_MAX_L2_TRANSIT;\n' \
+    >> $U/extracted_l2_types.inc
 
 bash $U/extract.sh FlexNetCode.c \
     define:FLEX_LOCAL_BOUND define:FLEX_LOCAL_COVERED struct:FLEXNET_LOCAL_CALL \

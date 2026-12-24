@@ -19,6 +19,7 @@
 #define FLEXNET_MAX_CALLSIGN   10
 #define FLEXNET_MAX_PATH_HOPS  8
 #define FLEXNET_MAX_SESSIONS   8
+static int g_flex_max_sessions = FLEXNET_MAX_SESSIONS;
 
 typedef int BOOL;
 typedef unsigned char UCHAR;

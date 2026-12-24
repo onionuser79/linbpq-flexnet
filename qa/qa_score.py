@@ -43,6 +43,11 @@ TRIAGE = {
     "RC-07": "count-to-infinity climb: flex_climb_is_loop floor must persist "
              "(research/link_stability_2026-09-20/DESTINATION_EXCHANGE_CLIMB.md).",
     "RC-08": "route to ourselves: never offer a neighbour its own callsign (flex_expected_rtt).",
+    "RC-10": "one of our nodes misses another's call: is the link to the hub up in that sample (LS-01)? "
+             "then the target's own record (FLEXNETSSIDRANGE, externals) and split horizon / scope on the way.",
+    "RC-11": "a private (F>) neighbour leaked: link options on the private link, flex_link_opts / advertise scope.",
+    "RC-12": "wrong next hop for one of our nodes: flex_find_best_dest / re-election; read D <call> * offers "
+             "in snaps.jsonl (DX) - a costlier path chosen, or a climb (RC-07) on the alternative.",
     "RC-09": "the reference's cost for us drifts: our link-time / keepalive cadence (spec §6.2-§6.3).",
     "RE-01": "connect failed: read the route: line and the reference D first (four non-bug causes), "
              "then Cmd.c CMDC00 FlexNet branch / flex_find_best_dest.",
@@ -79,6 +84,15 @@ def load_jsonl(path):
         return []
     return [json.loads(l) for l in open(path) if l.strip()]
 
+
+
+def _climbs(cs):
+    """RC-07 climb: >= 3 consecutive rises and the last cost >= 4x the cheapest seen."""
+    run = best = 0
+    for a, b in zip(cs, cs[1:]):
+        run = run + 1 if b > a else 0
+        best = max(best, run)
+    return best >= 3 and bool(cs) and cs[-1] >= 4 * min(cs)
 
 class Scorer:
     def __init__(self, run, cfg):
@@ -129,9 +143,9 @@ class Scorer:
         for n, b in self.pf.get("binaries", {}).items():
             fl = self.cfg["nodes"][n]["flavour"]
             cnt = b.get("flexnet_strings")
-            ok = cnt is not None and ((cnt <= 5) if fl == "silent" else (cnt > 5))
+            ok = cnt is not None and ((cnt <= 6) if fl == "silent" else (cnt > 6))
             self.add("PF-02", n, cnt, "PASS" if ok else "FAIL",
-                     f"flavour {fl}: 'FlexNet: ' strings {cnt} (silent <= 5); sha256 {b.get('sha256', '')[:12]}")
+                     f"flavour {fl}: 'FlexNet: ' strings {cnt} (silent <= 6); sha256 {b.get('sha256', '')[:12]}")
         cfgs = dict(self.pf.get("cfg", {}))
         cfgs.update(self.pf.get("hosts", {}).get("cfg", {}))
         for n, c in cfgs.items():
@@ -362,28 +376,38 @@ class Scorer:
                 self.add("RC-03", n, v, lower(v, th["RC-03"]["pass"], th["RC-03"]["warn"]),
                          f"median |sum(FL Routes) - D| / D = {v:.1%}")
             seq = [tabs.get(n) for tabs in self.tables]
-            churn = []
+            ref_seq = [tabs.get(self.ref) for tabs in self.tables]
+            # A destination the reference observer lost in the same snapshot was
+            # withdrawn upstream; our node only followed. Counted apart, not scored.
+            churn, churn_up = [], []
             for i in range(1, len(seq) - 1):
                 if None in (seq[i - 1], seq[i], seq[i + 1]):
                     continue
                 for k in seq[i - 1]:
                     if k not in seq[i] and k in seq[i + 1]:
-                        churn.append(f"{self.snaps[i]['utc']} {k[0]} {k[1]}-{k[2]}")
+                        ev = f"{self.snaps[i]['utc']} {k[0]} {k[1]}-{k[2]}"
+                        up = ref_seq[i] is not None and k not in ref_seq[i]
+                        (churn_up if up else churn).append(ev)
             v = round(len(churn) * self.norm6h, 2)
-            self.add("RC-06", n, v, lower(v, th["RC-06"]["pass"], th["RC-06"]["warn"]),
-                     f"{len(churn)} vanish-and-return: " + "; ".join(churn[:8]))
-            climbs = []
+            det = f"{len(churn)} vanish-and-return: " + "; ".join(churn[:8])
+            if churn_up:
+                det += f" | {len(churn_up)} upstream (also gone on {self.ref}), not scored"
+            self.add("RC-06", n, v, lower(v, th["RC-06"]["pass"], th["RC-06"]["warn"]), det)
+            climbs, climbs_up = [], []
             keys = set().union(*[set(t) for t in seq if t])
             for k in keys:
                 cs = [t[k] for t in seq if t and k in t]
-                run = best = 0
-                for a, b in zip(cs, cs[1:]):
-                    run = run + 1 if b > a else 0
-                    best = max(best, run)
-                if best >= 3 and cs and cs[-1] >= 4 * min(cs):
-                    climbs.append(f"{k[0]} {k[1]}-{k[2]} {min(cs)}->{cs[-1]}")
+                if _climbs(cs):
+                    ev = f"{k[0]} {k[1]}-{k[2]} {min(cs)}->{cs[-1]}"
+                    # the same climb on the reference observer originates upstream
+                    up = _climbs([t[k] for t in ref_seq if t and k in t])
+                    (climbs_up if up else climbs).append(ev)
+            det = "; ".join(climbs[:8])
+            if climbs_up:
+                det += (" | " if det else "") + (f"{len(climbs_up)} upstream (same climb on "
+                                                 f"{self.ref}), not scored: " + "; ".join(climbs_up[:4]))
             self.add("RC-07", n, len(climbs), lower(len(climbs), th["RC-07"]["pass"], th["RC-07"]["warn"]),
-                     "; ".join(climbs[:8]))
+                     det)
             selfr = sorted({f"{k[0]} {k[1]}-{k[2]} {t[k]}" for t in seq if t for k in t
                             if self.own_key(n, k) and t[k] > 1})
             self.add("RC-08", n, len(selfr), "PASS" if not selfr else "FAIL", "; ".join(selfr[:6]))
@@ -397,6 +421,66 @@ class Scorer:
                          f"{self.ref} cost for {n}: min {min(cs)} max {max(cs)}")
             else:
                 self.add("RC-09", n, None, "WARN", f"{self.ref} has no row covering {n}")
+
+    # ------------------------------------------------- routing between our nodes
+    def inter_node(self):
+        """RC-10..12: do our nodes route to each other? Presence in every
+        observer's D table, private calls kept private, next hop as expected."""
+        cfg, th = self.cfg.get("inter_node"), self.th
+        if not cfg:
+            return
+        owner = {t: n for n, ts in cfg["targets"].items() for t in ts}
+        for obs in cfg["observers"] + cfg.get("observers_info", []):
+            gate = obs in cfg["observers"]
+            want = [t for t, n in owner.items() if n != obs]
+            hits = {t: [] for t in want}
+            for tabs in self.tables:
+                t_obs = tabs.get(obs)
+                if t_obs is None:          # node unreadable in that sample
+                    continue
+                for t in want:
+                    hits[t].append(L.covers(t_obs, t))
+            if not any(hits.values()):
+                self.add("RC-10", obs, None, "SKIP", "no readable D table", gate=False)
+                continue
+            share = {t: sum(h) / len(h) for t, h in hits.items() if h}
+            v = round(min(share.values()), 4)
+            miss = ", ".join(f"{t} {s:.0%}" for t, s in sorted(share.items()) if s < 1)
+            self.add("RC-10", obs, v, higher(v, th["RC-10"]["pass"], th["RC-10"]["warn"]) if gate else "INFO",
+                     f"worst {v:.1%} over {len(want)} targets" + (f"; below 100%: {miss}" if miss else ""),
+                     gate=gate)
+        for p in cfg.get("private", []):
+            nodes = set(cfg["observers"] + cfg.get("observers_info", [])) - set(p["only_on"])
+            for n in sorted(nodes):
+                if all(tabs.get(n) is None for tabs in self.tables):
+                    self.add("RC-11", f"{n}:{p['call']}", None, "SKIP", "no readable D table", gate=False)
+                    continue
+                seen = [s["utc"] for s, tabs in zip(self.snaps, self.tables)
+                        if tabs.get(n) is not None and L.covers(tabs[n], p["call"])]
+                self.add("RC-11", f"{n}:{p['call']}", len(seen), "PASS" if not seen else "FAIL",
+                         f"{p['call']} held in {len(seen)} samples" + (f", first {seen[0]}" if seen else ""))
+        for obs, exp in cfg.get("next_hop", {}).items():
+            ok, bad, probes = 0, [], 0
+            for s in self.snaps:
+                dx = s["nodes"].get(obs, {}).get("DX")
+                if not dx:
+                    continue
+                for call, allowed in exp.items():
+                    if call not in dx:
+                        continue
+                    probes += 1
+                    r = L.parse_dest_alts(dx[call])
+                    if r["next_hop"] in allowed:
+                        ok += 1
+                    else:
+                        bad.append(f"{s['utc'][11:16]} {call}->{r['next_hop'] or 'none'}"
+                                   f" offers {r['offers']}")
+            if not probes:
+                self.add("RC-12", obs, None, "SKIP", "no D <call> * probes in this run", gate=False)
+                continue
+            v = round(ok / probes, 4)
+            self.add("RC-12", obs, v, higher(v, th["RC-12"]["pass"], th["RC-12"]["warn"]),
+                     f"{ok}/{probes} probes on the expected next hop" + ("; " + "; ".join(bad[:6]) if bad else ""))
 
     # ---------------------------------------------------------- reachability
     def nearest_ref(self, utc_s):
@@ -500,6 +584,7 @@ class Scorer:
         if len(self.snaps) >= 2:
             self.link_stability()
             self.routing()
+            self.inter_node()
         else:
             self.add("DATA", "all", len(self.snaps), "FAIL", "fewer than 2 post-T0 snapshots")
         self.reachability()

@@ -68,6 +68,7 @@ static void reset(void)
 {
     memset(FlexNetSessions, 0, sizeof(FlexNetSessions));
     memset(FlexNetLearned, 0, sizeof(FlexNetLearned));
+    unit_bind_learned();
     memset(FlexNetDests, 0, sizeof(FlexNetDests));
     memset(g_link_opts, 0, sizeof(g_link_opts));
     FlexNetDestCount = 0;

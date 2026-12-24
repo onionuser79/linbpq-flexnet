@@ -374,3 +374,18 @@ stock behaviour.
 
 The live counterpart of all three is `research/v2.12_2026-12-08/` with
 `tools/fake_l2_peer.py`.
+
+## test_flink.c (`run_flink.sh`)
+
+v2.13: the `FLINK` argument parser (verbs, options word vs a host name
+that starts with F, KEEP, address + UDP port, callsign validation) and
+the table-size directives (`flex_size_value` clamping, `flex_tables_sizes`
+defaults and the per-neighbour ≤ destinations cap). Three mutants checked
+on 2026-12-23, all caught.
+
+Since v2.13 the tables are runtime-sized: a test that declares
+`FlexNetSessions[]` etc. also defines `g_flex_max_sessions` (and the other
+`g_flex_max_*` its extracted code uses); one that fills `FlexNetLearned[]`
+includes `unit_learned_store.h` and calls `unit_bind_learned()` after every
+memset of the array.
+

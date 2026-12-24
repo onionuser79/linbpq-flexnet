@@ -1,0 +1,25 @@
+# sem_watch start 1798034421.122 pid=3778964 min_hold=250ms hz=100
+1798034431.569 CLASH total=1 (+1) holder=LinBPQ.c:1895 thread=0x7f9d7b6b20
+1798035751.589 CLASH total=2 (+1) holder=LinBPQ.c:1895 thread=0x7f9d7b6b20
+1798036831.601 CLASH total=3 (+1) holder=LinBPQ.c:1895 thread=0x7f9d7b6b20
+1798040641.624 CLASH total=4 (+1) holder=LinBPQ.c:1895 thread=0x7f9d7b6b20
+1798044991.638 CLASH total=5 (+1) holder=LinBPQ.c:1895 thread=0x7f9d7b6b20
+1798049971.666 CLASH total=6 (+1) holder=LinBPQ.c:1895 thread=0x7f9d7b6b20
+1798055191.685 CLASH total=7 (+1) holder=LinBPQ.c:1895 thread=0x7f9d7b6b20
+1798057441.709 CLASH total=8 (+1) holder=LinBPQ.c:1895 thread=0x7f9d7b6b20
+1798058881.715 CLASH total=9 (+1) holder=LinBPQ.c:1895 thread=0x7f9d7b6b20
+1798063531.741 CLASH total=10 (+1) holder=LinBPQ.c:1895 thread=0x7f9d7b6b20
+1798067101.760 CLASH total=11 (+1) holder=Moncode.c:1443 thread=0x7f9d0beda0
+1798067431.763 CLASH total=12 (+1) holder=LinBPQ.c:1895 thread=0x7f9d7b6b20
+1798068301.774 CLASH total=13 (+1) holder=LinBPQ.c:1895 thread=0x7f9d7b6b20
+1798069441.793 CLASH total=14 (+1) holder=LinBPQ.c:1895 thread=0x7f9d7b6b20
+1798078831.830 CLASH total=15 (+1) holder=AGWAPI.c:740 thread=0x7f9d7b6b20
+1798079041.847 CLASH total=16 (+1) holder=LinBPQ.c:1895 thread=0x7f9d7b6b20
+1798081501.862 CLASH total=17 (+1) holder=LinBPQ.c:1895 thread=0x7f9d7b6b20
+1798081711.876 CLASH total=18 (+1) holder=LinBPQ.c:1895 thread=0x7f9d7b6b20
+1798082791.885 CLASH total=19 (+1) holder=LinBPQ.c:1895 thread=0x7f9d7b6b20
+1798082791.895 CLASH total=20 (+1) holder=Moncode.c:1443 thread=0x7f9d0beda0
+1798087021.908 CLASH total=21 (+1) holder=LinBPQ.c:1895 thread=0x7f9d7b6b20
+1798087051.915 CLASH total=22 (+1) holder=LinBPQ.c:1895 thread=0x7f9d7b6b20
+1798090501.942 CLASH total=23 (+1) holder=Moncode.c:1443 thread=0x7f9d0beda0
+1798098271.960 CLASH total=24 (+1) holder=LinBPQ.c:1895 thread=0x7f9d7b6b20

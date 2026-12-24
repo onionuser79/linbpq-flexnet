@@ -11,6 +11,7 @@ U=tools/unit
         define:FLEX_LOPT_HIDDEN define:FLEXNET_LINK_PENALTY \
         struct:FLEXNET_LEARNED_ROUTE struct:FLEXNET_LEARNED_STATE
     echo 'static struct FLEXNET_LEARNED_STATE FlexNetLearned[FLEXNET_MAX_SESSIONS];'
+    echo '#include "unit_learned_store.h"'
     echo 'static int g_link_opts[FLEXNET_MAX_SESSIONS];'
     echo 'static BOOL g_flexnet_transit_enabled = TRUE;'
     echo 'static BOOL g_flexnet_l2_transit_enabled = TRUE;'

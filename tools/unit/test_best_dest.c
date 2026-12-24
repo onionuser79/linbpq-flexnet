@@ -14,6 +14,7 @@
 #define FLEXNET_MAX_CALLSIGN   10
 #define FLEXNET_RTT_INFINITY   60000
 #define FLEXNET_MAX_SESSIONS   8
+static int g_flex_max_sessions = FLEXNET_MAX_SESSIONS;
 #define FLEXNET_MAX_PATH_HOPS  8
 
 typedef int BOOL;

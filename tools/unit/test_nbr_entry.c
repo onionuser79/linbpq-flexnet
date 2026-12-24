@@ -88,6 +88,7 @@ static struct FLEXNET_SESSION * session(const char * call, int ssid,
 {
     memset(FlexNetSessions, 0, sizeof(FlexNetSessions));
     memset(FlexNetLearned, 0, sizeof(FlexNetLearned));
+    unit_bind_learned();
     memset(g_nbr_entered, 0, sizeof(g_nbr_entered));
     n_merge = 0;
     size_t n = strlen(call);

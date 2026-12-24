@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "comment": "FlexNet QA harness configuration. Station-specific. Change it only on a topology change, bump 'matrix_version', and say so in the campaign notes: scorecards with different matrix_version values are not comparable.",
-  "matrix_version": "2026-11-18.1",
+  "matrix_version": "2026-12-24.1",
   "reference_node": "IW2OHX-14",
   "nodes": {
     "IW2OHX-13": {"kind": "linbpq", "host": "gw", "dir": "/home/bpq", "flavour": "silent"},
@@ -49,9 +49,26 @@
     {"id": "TR-4-XPORT", "expect_counter": "xport", "from": "IW2OHX-14", "cmd": "C IQ2LB IW2OHX-4", "via_node": "IW2OHX-4", "class": "rf", "gate": true, "what": "AXUDP to RF cross-port to an adjacent neighbour through IW2OHX-4"}
   ],
 
+  "inter_node": {
+    "comment": "Routing between our own nodes (RC-10..12). targets = calls each node offers the mesh (node call, range, externals). Observers must hold every target they do not own (RC-10). next_hop = for each LinBPQ node, the neighbour it must choose for the other nodes' calls, read with D <call> * at every snapshot (RC-12). private = calls that must stay on the listed nodes only (RC-11, F> links).",
+    "observers": ["IW2OHX-13", "IR2UFV", "IW2OHX-4", "IW2OHX-14"],
+    "observers_info": ["IW2OHX-1", "IQ2LB"],
+    "targets": {
+      "IW2OHX-13": ["IW2OHX-13"],
+      "IR2UFV": ["IR2UFV"],
+      "IW2OHX-4": ["IW2OHX-4", "IW2OHX-6", "IQ2LB-6"]
+    },
+    "next_hop": {
+      "IW2OHX-13": {"IR2UFV": ["IW2OHX-14"], "IW2OHX-4": ["IW2OHX-14"], "IW2OHX-6": ["IW2OHX-14"], "IQ2LB-6": ["IW2OHX-14"]},
+      "IR2UFV": {"IW2OHX-13": ["IW2OHX-14"], "IW2OHX-4": ["IW2OHX-14"], "IW2OHX-6": ["IW2OHX-14"], "IQ2LB-6": ["IW2OHX-14"]},
+      "IW2OHX-4": {"IW2OHX-13": ["IW2OHX-14"], "IR2UFV": ["IW2OHX-14"]}
+    },
+    "private": [{"call": "IW2OHX-2", "only_on": ["IR2UFV"]}]
+  },
+
   "path_queries": {
     "from": ["IW2OHX-13", "IR2UFV", "IW2OHX-4"],
-    "dests": ["DK0WUE", "PE1FAM", "IK1NHL-4", "IR0AAB-2", "W2KPQ-8"],
+    "dests": ["DK0WUE", "PE1FAM", "IK1NHL-4", "IK6IHL-6", "W2KPQ-8"],
     "wait_s": 30
   },
 
@@ -87,6 +104,9 @@
     "RC-06": {"comment": "vanish-and-return events per node per 6 h", "pass": 0, "warn": 2},
     "RC-07": {"comment": "climbing destinations (>=3 rises and >=4x min)", "pass": 0, "warn": 2},
     "RC-08": {"comment": "node holds a route to its own callsign", "pass": 0, "warn": 0},
+    "RC-10": {"comment": "share of samples in which an observer holds each of our other nodes' calls (worst target)", "pass": 0.98, "warn": 0.9},
+    "RC-11": {"comment": "samples in which a private call shows up on a node it must not reach", "pass": 0, "warn": 0},
+    "RC-12": {"comment": "share of D <call> * probes whose next hop is the expected neighbour", "pass": 0.98, "warn": 0.9},
     "RC-09": {"comment": "reference cost drift for our nodes (max-min)", "pass": 10, "warn": 50},
     "RE-01": {"comment": "first-try success on gated connects", "pass": 0.95, "warn": 0.85},
     "RE-02": {"comment": "connect latency p90 seconds", "axudp": [2.0, 5.0], "kiss_local": [2.0, 5.0], "rf": [10.0, 30.0], "wampes": [2.0, 5.0]},
