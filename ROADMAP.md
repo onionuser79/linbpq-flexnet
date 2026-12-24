@@ -22,15 +22,14 @@ Nothing scheduled; candidates below.
 | **`C` chooses NET/ROM or FlexNet by cost** | Today NET/ROM is tried first and FlexNet only after it fails, so a slow working NET/ROM path wins and a dead one costs the user the NET/ROM retry time | A defined conversion between NET/ROM quality and FlexNet link time |
 | **Half-open link after our own restart** | A neighbour that kept its link up while the node restarted (seen with WAMPES) can stay connected on its side while the node has no link, until the neighbour gives up | A capture of what the neighbour sends meanwhile |
 | **Per-hop acknowledgement** of forwarded sessions, as (X)Net does | Users through the node would no longer pay the whole path's round trip in every retry timer | Needs a capture of frame loss through an (X)Net path first |
-| Verify NET/ROM L4 (CREQ) transit towards LinBPQ FlexNet peers | Implemented since v2.2 under `FLEXNETTRANSIT` (L4 envelopes addressed to a destination behind a FlexNet neighbour are forwarded at L2), but never exercised live: (X)Net and PC/Flexnet do not use it | A pair of LinBPQ nodes that route NET/ROM through a FlexNet hop |
 | Built-in rotation of `/tmp/flexnet_axudp.log` | Debug builds grow the log without limit; logrotate `copytruncate` covers it on Linux (README *Build*), but Windows has no logrotate. Release builds never open the log, and the v2.11 route-event log reduces the need for debug builds | An operator who needs to run a debug build on Windows for long periods |
 
 ## Considered and not planned
 
 (X)Net features reviewed for this roadmap and left out:
 
-- `Find` (§4.1.4), `NRR` (§4.1.13), beacons, `crond`, `callchkd`: plain
-  AX.25 or NET/ROM functions, already in LinBPQ or outside FlexNet.
+- `Find` (§4.1.4), `NRR` (§4.1.13), beacons: plain AX.25 or NET/ROM
+  functions, already in LinBPQ or outside FlexNet.
 - `statd` / `rstatd` link statistics over time (§5.1.15–16): better
   collected outside the node by sampling `FL`.
 - `ro local` with NET/ROM and proxy entries (§4.3.24.4): LinBPQ has its
