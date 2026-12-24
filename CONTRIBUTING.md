@@ -103,7 +103,7 @@ address space); run them on a desktop host if it refuses. Add or update a test f
 2. Update the version in the README title and `V` example, add an entry
    to `RELEASE_NOTES.md`, and update `ROADMAP.md`.
 3. Run the unit tests; build the silent flavour and check it
-   (`strings linbpq | grep -c 'FlexNet: '` — 5 as of v2.5.0: the
+   (`strings linbpq | grep -c 'FlexNet: '` — 6 as of v2.13.0: the
    operator warnings, nothing informational).
 4. Run the release on a live node before tagging.
 5. Annotated tag `vX.Y.Z`, push, and publish a GitHub release from the

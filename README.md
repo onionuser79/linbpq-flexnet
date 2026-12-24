@@ -169,7 +169,8 @@ Two build pitfalls:
 
 To check which flavour a binary is:
 `strings linbpq | grep -c 'FlexNet: '` — a silent build prints a
-single-digit count, a standard or debug build around 90.
+single-digit count (6 since v2.13.0), a standard or debug build far more
+(101 on a v2.13.0 debug build).
 
 ### 5. Install
 

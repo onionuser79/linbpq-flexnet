@@ -76,9 +76,10 @@ longer repeats its DISC until its retry limit. Found by a QA smoke run.
 
 Shipped in v2.11.0; see [RELEASE_NOTES.md](RELEASE_NOTES.md): cost-`0`
 records act as withdrawals (also closes the WAMPES item below), `D
-<call> *`, `FLSTAT`, `FLOG`. A full QA campaign on this release is
-still to run; it should include a check that no destination is withdrawn
-on a cost-`0` record and then never offered again.
+<call> *`, `FLSTAT`, `FLOG`. The 18-hour soak of v2.13.0 found no
+destination withdrawn on a cost-`0` record and then never offered again:
+every destination that briefly vanished came back, and the nodes held a
+median 100 % of their (X)Net neighbour's destinations.
 
 **Capture session on a live (X)Net node — done.** Results, now in
 PROTOCOL_SPEC:
@@ -133,7 +134,7 @@ frames from neighbours.
 `win/` cross-compiles `LinBPQ.exe` with FlexNet; see
 [win/README.md](win/README.md). Introduced in v2.6.0. Since 2026-10-08 a
 Windows node has run on it continuously as a production node, through
-every release up to v2.10.0, with FlexNet links over AXUDP and over KISS
+every release up to v2.13.0, with FlexNet links over AXUDP and over KISS
 on serial COM ports to (X)Net and LinBPQ neighbours. That is a longer
 run than any Linux soak so far. It is started by hand on purpose: its
 KISS COM ports go through a serial port splitter, which must be checked

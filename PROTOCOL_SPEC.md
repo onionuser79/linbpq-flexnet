@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Informational. Describes the protocol as observed on live networks and as implemented by linbpq-flexnet v2.5.0 and flexnetd v1.0.0. |
-| **Version** | 1.2 (2026-10-04) |
-| **Applies to** | (X)Net 1.39, PC/Flexnet (V3.3g / V4 family), linbpq-flexnet v2.3.0 and flexnetd v1.0.0. RMNC/Flexnet is expected to follow the same wire format but has not been tested. |
+| **Status** | Informational. Describes the protocol as observed on live networks and as implemented by linbpq-flexnet v2.13.0 and flexnetd v1.0.0. |
+| **Version** | 1.3 (2026-12-24) |
+| **Applies to** | (X)Net 1.39, PC/Flexnet (V3.3g / V4 family), linbpq-flexnet v2.13.0 and flexnetd v1.0.0. RMNC/Flexnet is expected to follow the same wire format but has not been tested. |
 | **Licence** | Same as the repository. Free to use for any independent implementation. |
 
 ---

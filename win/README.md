@@ -7,7 +7,7 @@ machine or Visual Studio is needed to build it.
 
 > **Status: in production use.** The Windows build compiles the same
 > FlexNet code as the Linux build. Since 2026-10-08 (v2.6.0) it has run a
-> production node continuously, through every release up to v2.10.0,
+> production node continuously, through every release up to v2.13.0,
 > with FlexNet links over AXUDP and over KISS on serial COM ports to
 > (X)Net and LinBPQ neighbours. No autostart is provided: where the KISS
 > COM ports go through a serial port splitter, start LinBPQ by hand once
@@ -41,7 +41,7 @@ EXTRA_CFLAGS=-DFLEXNET_DEBUG=1 win/build-win.sh     # debug trace
 
 The result is `win/build/LinBPQ.exe` (about 2.4 MB). The script prints
 the LinBPQ and FlexNet versions it contains, and the number of
-`FlexNet: ` console strings — at most 5 on a silent build, as on Linux.
+`FlexNet: ` console strings — at most 6 on a silent build, as on Linux.
 
 An optional argument selects the LinBPQ revision (default
 `upstream/master`). It must be the LinBPQ version named at the top of the
@@ -62,7 +62,7 @@ Check the version on the node console:
 
 ```
 V
-Version 6.0.26.1 and FlexNet v2.8.2
+Version 6.0.26.7 and FlexNet v2.13.0
 ```
 
 ## How it differs from upstream's LinBPQ.exe
