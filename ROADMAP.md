@@ -20,6 +20,7 @@ Nothing scheduled; candidates below.
 | **FlexNet link through a digipeater**, as (X)Net's `ro flexnet add [<opt>] <port> <call> [<viacall>]` (§4.3.24.3.1) | Peer with a FlexNet node that is not heard directly, e.g. an RF neighbour behind a plain digipeater; `MAP … F`, `FLEXNETLINK=` and `FLINK` take only a direct neighbour today, so `FLINK DEL` and `FLRESET` need the via as well | A neighbour that is reachable only through a digipeater |
 | **External station through a digipeater**, as (X)Net's `ro local add <port> <call> <viacall> d` (§4.3.24.4.1) | Advertise a BBS, cluster or weather station that the port does not hear directly; `FLEXNETEXTERNAL call port` is direct only. Reuses the via handling of the item above | The via link above, or a request for such a station |
 | **Monitor limited to FlexNet frames**, as (X)Net's monitor `-p CE` (minor) | Since v2.11.7 the monitor decodes FlexNet frames; showing only PID `CE` would make routing traffic easier to follow on a busy port | A debugging session that needs it |
+| **Opt-in node registry**: `FLEXNETREGISTER YES` sends a small daily report to a public list of linbpq-flexnet nodes. Plan: [plans/node-registry/](plans/node-registry/README.md) | Know who runs the software and give its sysops a place to find each other; today the public node maps show it as stock LinBPQ | Phase 0 (a FlexNet tag in the version LinBPQ already reports to the UK packet map) once the map maintainer agrees |
 
 ## Considered and not planned
 
