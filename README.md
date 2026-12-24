@@ -1360,6 +1360,7 @@ Shows the LinBPQ version and the FlexNet module version.
 | `tools/unit/` | Unit tests (see `tools/unit/README.md`) |
 | `tools/` | Capture and analysis scripts used during development |
 | `research/` | Engineering archive: captures and analyses behind the implementation |
+| `plans/` | Design plans for proposed features, not yet scheduled (e.g. `plans/node-registry/`) |
 | `sync-and-build.sh` | Developer helper: copy the overlay to a remote build tree and build |
 
 | Document | For |
