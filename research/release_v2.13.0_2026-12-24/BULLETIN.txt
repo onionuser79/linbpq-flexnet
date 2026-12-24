@@ -1,0 +1,53 @@
+linbpq-flexnet v2.13.0 released
+===============================
+
+linbpq-flexnet adds FlexNet routing to LinBPQ (6.0.26.7), so a BPQ node
+can run in a FlexNet / (X)Net mesh next to NET/ROM. Linux and Windows
+(LinBPQ.exe) builds. Live on IW2OHX-4, IW2OHX-13 and IR2UFV, after an
+18-hour test run on all three nodes.
+
+What is new
+-----------
+
+1. New sysop command FLINK: FlexNet links managed while the node runs,
+   as (X)Net does with "ro flexnet add/del/list". AXUDP and KISS ports.
+
+   FLINK                                       list the FlexNet links
+   FLINK ADD 2 NODEC F+ 198.51.100.7 10093 KEEP
+                                               add a link on port 2
+   FLINK ADD 2 NODEC F>                        change its options
+   FLINK DEL 2 NODEC                           remove it
+
+   - The list shows port, type, options, source (cfg or runtime),
+     state and how many destinations go via each neighbour.
+   - On an AXUDP port ADD creates the MAP entry. KEEP makes the node
+     open the link and hold it up (towards another LinBPQ or WAMPES).
+   - ADD on an existing link changes its options at once, without
+     dropping the link.
+   - DEL withdraws the neighbour's routes and closes the link.
+   - Nothing is saved: every reply prints the bpq32.cfg line that
+     makes the change permanent.
+
+2. Table sizes are set in bpq32.cfg (allocated once at start-up):
+
+   FLEXNETMAXLINKS     FlexNet links          default    8
+   FLEXNETMAXDESTS     destinations           default 2000
+   FLEXNETMAXROUTES    routes per neighbour   default  256
+   FLEXNETMAXCIRCUITS  transit circuits       default  128
+
+   FLSTAT shows the sizes in force in its "limit" column. Up to 64
+   FLEXNETLINK= lines per node (was 16).
+
+Also since the last bulletin (v2.12.1): a neighbour is now offered a
+route when ours is far cheaper than the one it reports, and the code
+is rebased onto LinBPQ 6.0.26.7.
+
+Upgrade: drop-in, no config change. Without the new parameters the
+tables keep their former sizes. Nothing changes on the wire.
+
+Source, docs and release notes:
+https://github.com/onionuser79/linbpq-flexnet
+
+Thanks to all users for the feedback. Reports welcome.
+
+73 de Marco IW2OHX
