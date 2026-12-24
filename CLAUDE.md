@@ -558,8 +558,10 @@ Three compile-time switches, and the way to set them is not obvious:
   both only failed on Windows: run `WIN_HOST=iw2ohx-bpq
   tools/unit/run_logrotate.sh`. Byte count re-synced from `ftell` before
   rotating, so gw's logrotate `copytruncate` does not trigger an early
-  rotation — but both write `.1`/`.2`: when this ships to IR2UFV, drop
-  iw2ohx-gw-ops `logrotate/flexnet-axudp` or set `FLEXNETLOGSIZE 0`. Each file
+  rotation — but both write `.1`/`.2`. **Marco's decision 2026-12-24: when
+  this ships to IR2UFV, REMOVE the gw logrotate rule** (iw2ohx-gw-ops
+  `logrotate/flexnet-axudp` + `/etc/logrotate.d/flexnet-axudp` on gw) as part
+  of that deploy; keep the built-in rotation, not `FLEXNETLOGSIZE 0`. Each file
   now opens with a dated `LOG-OPEN` line (helps the time-only-stamp trap).
 - `ConvFromAX25()` writes **more than 10 chars**. Normalised-callsign buffers
   are `char buf[20]`, never `char buf[FLEXNET_MAX_CALLSIGN]` — a real overflow
