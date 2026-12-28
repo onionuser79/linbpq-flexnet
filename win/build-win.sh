@@ -49,10 +49,24 @@ git -C "$REPO" archive "$REF" | tar -x -C "$SRC"
 for f in "${OVERLAY[@]}"; do cp "$REPO/$f" "$SRC/"; done
 (cd "$SRC" && "$WIN/fixups.sh")
 
-# The source list is MailNode.vcxproj's, so it follows upstream; the FlexNet
-# files are ours.
-SOURCES=$(grep -o 'ClCompile Include="[^"]*\.c"' "$SRC/MailNode.vcxproj" \
-          | sed 's/.*Include="//; s/"$//')
+# The source list is MailNode's project file, so it follows upstream; the FlexNet
+# files are ours. 6.0.26.8 dropped MailNode.vcxproj and kept only the VS2008
+# MailNode.vcproj, whose paths read ..\BPQSource\X.c or .\X.c: same 106 files.
+if [ -f "$SRC/MailNode.vcxproj" ]; then
+    SOURCES=$(grep -o 'ClCompile Include="[^"]*\.c"' "$SRC/MailNode.vcxproj" \
+              | sed 's/.*Include="//; s/"$//')
+elif [ -f "$SRC/MailNode.vcproj" ]; then
+    SOURCES=$(tr -d '\r' < "$SRC/MailNode.vcproj" \
+              | grep -oE 'RelativePath="[^"]*\.c"' \
+              | sed -E 's/.*Path="//; s/"$//; s#^(\.\.\\BPQSource\\|\.\\)##')
+else
+    echo "build-win: no MailNode.vcxproj or MailNode.vcproj in $REF" >&2
+    exit 1
+fi
+[ "$(echo "$SOURCES" | wc -w)" -ge 100 ] || {
+    echo "build-win: source list has only $(echo "$SOURCES" | wc -w) files" >&2
+    exit 1
+}
 SOURCES="$SOURCES FlexNetCode.c flexnet_l3.c"
 
 # MailNode.vcxproj's defines. -O0 -g matches the Linux makefile, which is
