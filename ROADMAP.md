@@ -1,6 +1,6 @@
 # Roadmap
 
-**Current release: v2.13.0** (LinBPQ 6.0.26.7). What has shipped is in
+**Current release: v2.13.1** (LinBPQ 6.0.26.8). What has shipped is in
 [RELEASE_NOTES.md](RELEASE_NOTES.md).
 
 The node is a correct FlexNet participant and, when configured to, a
@@ -43,6 +43,12 @@ None of them blocks interoperation; the v2.11 capture session targets
 §14.6.
 
 ## Done
+
+### v2.13.1 — upstream rebase and debug trace rotation
+
+Shipped in v2.13.1: rebase onto LinBPQ 6.0.26.8 (ARDOP Burst data fix,
+telnet IAC parsing) and size rotation of the debug trace
+(`FLEXNETLOGSIZE`, `FLEXNETLOGKEEP`).
 
 ### v2.13 — links and table sizes without rebuilding or restarting
 

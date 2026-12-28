@@ -251,7 +251,10 @@ links and KISS COM ports, so no neighbour reconfigures. `win/build-win.sh`
 cross-compiles on macmini (`brew install mingw-w64`) in ~20 s from a fresh
 `git archive upstream/master` — John's Beta `LinBPQ.exe` is the same
 6.0.25.41. Upstream's Windows project is `MailNode.vcxproj` (MSVC);
-the kit follows its source list and defines. Traps found on the way:
+the kit follows its source list and defines. **6.0.26.8 deleted
+`MailNode.vcxproj`** (and the other vcxproj/sln files); build-win.sh then
+falls back to the VS2008 `MailNode.vcproj` (same 106 files, paths
+`..\BPQSource\X.c`) and refuses a list under 100 files. Traps found on the way:
 * `__try/__except` → `if(1)/else if(0)` (`win/winshim.h`), i.e. Linux
   behaviour. Upstream's `stdexcept.c` handler has **no closing brace** by
   design and MSVC `__asm` inside — replaced by `win/stdexcept.c`.
@@ -551,7 +554,7 @@ Three compile-time switches, and the way to set them is not obvious:
   first v2.13.0 build freed the slot at once and its DISC went to -14
   (found in the post-deploy test, 2026-12-23). BPQ upper-cases the command line, so host
   names arrive upper-case (harmless for DNS).
-- **Debug trace self-rotates (unreleased, after v2.13.0)**: `FlexNet_Log` →
+- **Debug trace self-rotates (v2.13.1)**: `FlexNet_Log` →
   `struct FLEX_LOGFILE` g_flexlog; `FLEXNETLOGSIZE` MB (default 20, 0 = off)
   / `FLEXNETLOGKEEP` (default 2). Close BEFORE rename (Windows cannot rename
   an open file) and binary mode (text mode CRLF made the byte count drift) —
@@ -571,7 +574,7 @@ Three compile-time switches, and the way to set them is not obvious:
 
 Two constants at the top of `FlexNetCode.c`:
 
-- `FLEXNET_VERSION_STR` (currently `"v2.13.0"`) — user-facing, shown by `V`.
+- `FLEXNET_VERSION_STR` (currently `"v2.13.1"`) — user-facing, shown by `V`.
   Bump every release, **including version-string-only releases**: the string
   tracks the upstream baseline even when nothing functional changed.
 - `FLEXNET_VERSION_PROTO` (currently `"linbpq-1.9"`) — wire-visible identity in

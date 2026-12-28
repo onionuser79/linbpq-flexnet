@@ -7,14 +7,14 @@ machine or Visual Studio is needed to build it.
 
 > **Status: in production use.** The Windows build compiles the same
 > FlexNet code as the Linux build. Since 2026-10-08 (v2.6.0) it has run a
-> production node continuously, through every release up to v2.13.0,
+> production node continuously, through every release up to v2.13.1,
 > with FlexNet links over AXUDP and over KISS on serial COM ports to
 > (X)Net and LinBPQ neighbours. No autostart is provided: where the KISS
 > COM ports go through a serial port splitter, start LinBPQ by hand once
-> the splitter is confirmed running. From the release after v2.13.0 the
+> the splitter is confirmed running. From v2.13.1 the
 > debug build rotates its `flexnet_axudp.log` itself (`FLEXNETLOGSIZE`,
-> `FLEXNETLOGKEEP`), so it can run for long periods; up to v2.13.0 it is
-> not rotated, so prefer the release build, which writes no trace at all.
+> `FLEXNETLOGKEEP`), so it can run for long periods; up to v2.13.0 it was
+> not rotated.
 
 ## Requirements
 
@@ -64,7 +64,7 @@ Check the version on the node console:
 
 ```
 V
-Version 6.0.26.7 and FlexNet v2.13.0
+Version 6.0.26.8 and FlexNet v2.13.1
 ```
 
 ## How it differs from upstream's LinBPQ.exe
@@ -107,9 +107,9 @@ built in (upstream defines `NOMQTT`), and with three further differences:
 
 - The debug build writes its trace to `/tmp/flexnet_axudp.log`, which on
   Windows means `\tmp` on the current drive; create that directory to
-  get the log. Size rotation is **not in a released build yet**: it is on
-  `main` since commit `0835098` and ships with the release after v2.13.0;
-  the v2.13.0 debug binary still grows the file without limit. With
+  get the log. Since v2.13.1 the file rotates by size (`FLEXNETLOGSIZE`,
+  `FLEXNETLOGKEEP`); a v2.13.0 or older debug binary grows it without
+  limit. With
   rotation, a viewer that holds the file open without sharing it makes
   the rotation fail, and the file is then emptied instead
   (`LOG-ROTATE-FAILED`).

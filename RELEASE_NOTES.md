@@ -7,6 +7,7 @@ command details are in [README.md](README.md); protocol details in
 
 | Version | Date | LinBPQ base | Highlights |
 |---|---|---|---|
+| [2.13.1](#v2131--2026-12-28) | 2026-12-28 | 6.0.26.8 | Upstream rebase (ARDOP Burst fix, telnet option parsing); debug trace rotates by size |
 | [2.13.0](#v2130--2026-12-24) | 2026-12-24 | 6.0.26.7 | `FLINK`: FlexNet links added and removed at runtime; table sizes set in `bpq32.cfg` |
 | [2.12.1](#v2121--2026-12-21) | 2026-12-21 | 6.0.26.7 | Split horizon lets a much cheaper route through; upstream rebase |
 | [2.12.0](#v2120--2026-12-08) | 2026-12-08 | 6.0.26.1 | `FLRESET`, `C` falls back to FlexNet, SABM collision recovery |
@@ -62,6 +63,29 @@ command details are in [README.md](README.md); protocol details in
 **Upgrade:** a node that rotates the trace with logrotate should either
 drop that rule or set `FLEXNETLOGSIZE 0`: both write `.1`, `.2`. No wire
 change.
+
+## v2.13.1 — 2026-12-28
+
+**Rebased onto LinBPQ 6.0.26.8; the debug trace file now rotates by
+size.**
+
+- **Rebased onto LinBPQ 6.0.26.8.** Upstream changes picked up: a fix
+  for possible data corruption on ARDOP ports in ARDOP Burst mode (the
+  driver no longer overwrites the two bytes after a received data block
+  while it hands the block on), and a fix to telnet option (IAC)
+  parsing on telnet sessions. None of the files this project modifies
+  changed upstream.
+- **Debug trace rotation** (debug builds only): `flexnet_axudp.log` is
+  closed and renamed to `.1` when it reaches `FLEXNETLOGSIZE` MB
+  (default 20, 0 = never), keeping `FLEXNETLOGKEEP` old files (default
+  2). Each file starts with a dated `LOG-OPEN` line. On Linux an
+  external `logrotate` rule for this file is no longer needed; remove
+  it. See [README](README.md#debug-trace-rotation-flexnetlogsize-flexnetlogkeep).
+
+**Upgrade:** no configuration change. Release (silent) builds write no
+trace and are unaffected by the new directives.
+
+**Wire:** no change.
 
 ## v2.13.0 — 2026-12-24
 
