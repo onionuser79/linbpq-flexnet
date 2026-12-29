@@ -8,9 +8,11 @@ Plan 2026-12-24 · **phases 1 and 2 shipped in v2.14.0 (2026-12-29)** · see als
 > or a packet message to the maintainer (no e-mail published); the page is a
 > table, no map; a `LAT,LON` `LOCATOR` is never sent, only a Maidenhead one
 > cut to 6 characters; the daily offset comes from the node call, not a
-> random number; a failed report is retried after 6 h. Open: phase 0 (UK map
-> tag, waiting for the map maintainer), phase 3 (announcement), HAMNET
-> reachability.
+> random number; a failed report is retried after 6 h. Phase 3 mostly done
+> (linked from iw2ohx.net and the README, bulletins to BPQ.WW and AX25.WW on
+> 2026-12-29). Open: phase 0 (UK map tag, waiting for the map maintainer),
+> phase 2's one-week check, inviting the GitHub users, a later first report,
+> HAMNET reachability.
 
 ## Goal and scope
 

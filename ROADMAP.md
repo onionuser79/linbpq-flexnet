@@ -8,7 +8,13 @@ router for everything it can carry, with per-link routing policy.
 
 ## Next
 
-Nothing scheduled; candidates below.
+Follow-ups of the v2.14 node registry; nothing else scheduled.
+
+| Item | Why | Done when |
+|---|---|---|
+| **Later first registry report** | The first report goes out 2 minutes after start-up, before slower neighbours have relinked (one (X)Net neighbour took about 3 minutes), so a freshly started node is listed with few links and destinations until its next daily report. Sending the first one after about 10 minutes would list it as it really runs | A restarted node's first report shows the same link and destination counts as `FL +` |
+| **Registry phase 2 check** | The plan's done criterion for the node directive: the maintainer's nodes report daily for a week | A week of daily reports with no console errors and no `FL` link resets (from 2026-12-29) |
+| **Registry phase 0 and phase 3 remainder** | Phase 0: a FlexNet tag in the version LinBPQ already sends to the UK packet map, so nodes that never opt in are still counted. Phase 3: invite the users known from GitHub issues | The map maintainer agrees to the tag; the invitations are sent |
 
 ## Later — candidates, not scheduled
 
@@ -49,9 +55,10 @@ the cheaper; `FLEXNETCHOPCOST` converts NET/ROM quality to cost),
 `FLEXNETREGISTER` (opt-in daily report to the public list at
 gw.iw2ohx.net/flexnet/, phases 1 and 2 of
 [plans/node-registry/](plans/node-registry/README.md)) and
-`LISTEN <ports> -P <pid>`. Still open from the registry plan: phase 0
-(a FlexNet tag in the version LinBPQ reports to the UK packet map,
-waiting for the map maintainer) and phase 3 (announcement).
+`LISTEN <ports> -P <pid>`. Phase 3 of the registry plan is mostly done:
+the list is linked from iw2ohx.net and this README, and the release was
+announced with bulletins to BPQ.WW and AX25.WW. What is still open is
+under [Next](#next).
 
 ### v2.13.1 — upstream rebase and debug trace rotation
 
@@ -146,7 +153,7 @@ frames from neighbours.
 `win/` cross-compiles `LinBPQ.exe` with FlexNet; see
 [win/README.md](win/README.md). Introduced in v2.6.0. Since 2026-10-08 a
 Windows node has run on it continuously as a production node, through
-every release up to v2.13.0, with FlexNet links over AXUDP and over KISS
+every release up to v2.14.0, with FlexNet links over AXUDP and over KISS
 on serial COM ports to (X)Net and LinBPQ neighbours. That is a longer
 run than any Linux soak so far. It is started by hand on purpose: its
 KISS COM ports go through a serial port splitter, which must be checked
