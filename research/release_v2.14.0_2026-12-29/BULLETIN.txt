@@ -1,0 +1,72 @@
+linbpq-flexnet v2.14.0 released - node registry live
+====================================================
+
+linbpq-flexnet adds FlexNet routing to LinBPQ (6.0.26.8), so a BPQ node
+can run in a FlexNet / (X)Net mesh next to NET/ROM. Linux and Windows
+(LinBPQ.exe) builds. Live on IW2OHX-4, IW2OHX-13 and IR2UFV.
+
+What is new
+-----------
+
+1. C takes the cheaper route. When a call is known both to NET/ROM
+   and to FlexNet, "C <call>" now compares the two and uses the
+   cheaper one; a tie stays on NET/ROM. Before, NET/ROM always went
+   first and FlexNet was tried only after NET/ROM failed.
+
+   FLEXNETCBYCOST YES|NO   on by default
+   FLEXNETCHOPCOST n       cost of one NET/ROM hop for a route known
+                           only by quality (default 10 = 1 s per hop)
+
+   INP3 routes count with their measured time. Aliases, services
+   and connects on an explicit port are unchanged.
+
+2. Node registry - a public list of linbpq-flexnet nodes:
+
+       https://gw.iw2ohx.net/flexnet/
+
+   It shows each node's callsign, alias, versions, OS, number of
+   FlexNet links (AXUDP/KISS), routing roles, size of the FlexNet
+   destination table, locator and a short info line, and when it was
+   last heard from. Also as JSON:
+   https://gw.iw2ohx.net/flexnet/nodes.json
+
+3. LISTEN can show one protocol only, as (X)Net's "monitor -p CE":
+
+   LIS 2 -P CE             only FlexNet frames on port 2
+
+How to put your node on the registry
+------------------------------------
+
+Off by default: nothing is sent unless you ask for it.
+
+a) Run linbpq-flexnet v2.14.0 or later.
+b) Add to bpq32.cfg, next to your other FLEXNET lines:
+
+   FLEXNETREGISTER YES
+   FLEXNETREGISTERINFO <town> <locator>   optional, up to 80 chars
+
+   For the locator column set LinBPQ's LOCATOR to a Maidenhead
+   locator (e.g. LOCATOR=JN45NN); a LAT,LON value is never sent.
+c) Restart the node. It reports 2 minutes after start-up and then
+   once a day. The node needs an Internet route (plain HTTP, port 80);
+   an RF- or HAMNET-only node cannot report.
+
+The report is about the node only: no user callsigns, heard lists,
+traffic or neighbour callsigns. A failed report prints one console
+line and is retried after 6 hours. When a newer release is out the
+console says so once a day; the node never downloads anything.
+
+To leave: set FLEXNETREGISTER NO. The entry turns grey after 30 days
+without a report and is deleted after 90. To be removed at once,
+open an issue on GitHub or send a packet message to IW2OHX.
+
+Upgrade: cMain.c is now one of the overlaid files - copy it with the
+others. No other config change is needed: C by cost is on, the
+registry stays off until you switch it on.
+
+Source, docs and release notes:
+https://github.com/onionuser79/linbpq-flexnet
+
+Thanks to all users for the feedback. Reports welcome.
+
+73 de Marco IW2OHX
