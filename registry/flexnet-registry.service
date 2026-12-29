@@ -1,0 +1,26 @@
+[Unit]
+Description=linbpq-flexnet node registry (FastAPI, /flexnet/ behind Apache)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=iw2ohx
+Group=iw2ohx
+WorkingDirectory=/home/iw2ohx/flexnet-registry
+Environment=REGISTRY_DB=/home/iw2ohx/flexnet-registry/data/registry.db
+Environment=REGISTRY_LATEST_FILE=/home/iw2ohx/flexnet-registry/latest.txt
+ExecStart=/home/iw2ohx/flexnet-registry/.venv/bin/uvicorn app:app --host 127.0.0.1 --port 8780 --log-level warning --no-server-header
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/home/iw2ohx/flexnet-registry/data
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

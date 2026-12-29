@@ -8,15 +8,15 @@ upstream:
 
 | New | Modified from upstream |
 |---|---|
-| `FlexNetCode.c`, `flexnet_l3.c`, `flexnet_l3.h` | `Cmd.c`, `L2Code.c`, `L4Code.c`, `HTTPcode.c`, `Moncode.c`, `asmstrucs.h`, `bpqaxip.c`, `makefile` |
+| `FlexNetCode.c`, `flexnet_l3.c`, `flexnet_l3.h` | `Cmd.c`, `L2Code.c`, `L4Code.c`, `HTTPcode.c`, `Moncode.c`, `cMain.c`, `asmstrucs.h`, `bpqaxip.c`, `makefile` |
 
 The modified files are the whole conflict surface when rebasing onto
 a new upstream version. Rebase with a three-way merge (old upstream →
 new upstream, applied to ours), normalising line endings first — upstream
 files mix CRLF and LF. Check that every line of our delta survives.
 
-`tools/upstream-watch/` checks upstream weekly and flags changes to those
-six files.
+`tools/upstream-watch/` checks upstream weekly and flags changes to the
+modified files (it reads the list from git).
 
 ## Building for development
 
@@ -108,3 +108,9 @@ address space); run them on a desktop host if it refuses. Add or update a test f
 4. Run the release on a live node before tagging.
 5. Annotated tag `vX.Y.Z`, push, and publish a GitHub release from the
    release-notes entry.
+6. Tell the node registry about the release, so listed nodes older than
+   it are marked and told: `registry/deploy-gw.sh` writes the version
+   from `FLEXNET_VERSION_STR` to the service's `latest.txt`.
+
+The registry service (`registry/`) has its own tests:
+`pip install -r registry/requirements-dev.txt && pytest -q registry/`.

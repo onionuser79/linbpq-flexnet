@@ -51,7 +51,7 @@
  * FlexNetVersion below has external linkage so Cmd.c can refer to it
  * without including this file.
  */
-#define FLEXNET_VERSION_STR   "v2.13.1"
+#define FLEXNET_VERSION_STR   "v2.14.0"
 #define FLEXNET_VERSION_PROTO "linbpq-1.9"
 
 const char FlexNetVersion[] = FLEXNET_VERSION_STR;
@@ -732,6 +732,332 @@ BOOL FlexNet_CFallbackWanted(BOOL enabled, int service, BOOL spy,
 BOOL FlexNet_CFallbackEnabled(void)
 {
     return g_flexnet_cfallback_enabled;
+}
+
+/* FLEXNETCBYCOST — v2.14: a plain `C <call>` for a call in both the
+   NET/ROM and the FlexNet table goes the cheaper way, instead of NET/ROM
+   always first. Default YES; NO restores the v2.12 order (NET/ROM, then
+   FLEXNETCFALLBACK). FLEXNETCHOPCOST is the FlexNet cost one NET/ROM hop
+   counts as when the NET/ROM route has only a quality. */
+BOOL g_flexnet_cbycost_enabled = TRUE;
+#define FLEXNET_CHOPCOST_DEFAULT 10
+#define FLEXNET_CHOPCOST_MAX     6000
+int  g_flexnet_chopcost = FLEXNET_CHOPCOST_DEFAULT;
+
+/* 192 is the classic NET/ROM default link quality: the per-hop decay the
+   hop estimate assumes beyond the first hop, whose quality is known. */
+#define FLEXNET_NR_REF_QUALITY 192
+#define FLEXNET_NR_MAX_HOPS    30
+
+/* FlexNet-equivalent cost of a NET/ROM route known only by quality.
+ *
+ * @param quality     the route's quality to the destination (1-255)
+ * @param nbr_quality the quality of the first-hop neighbour
+ * @param hop_cost    FLEXNETCHOPCOST, cost units (100 ms) per hop
+ * @return hops x hop_cost, or -1 when the route is unusable
+ * @note Hops are counted from the neighbour's quality down to the route's,
+ *       each further hop multiplying by 192/256 and stopping at the nearer
+ *       step, so a route at the neighbour's own quality is one hop.
+ */
+int FlexNet_NetromQualityCost(int quality, int nbr_quality, int hop_cost)
+{
+    if (quality <= 0 || hop_cost < 0)
+        return -1;
+    if (nbr_quality <= 0 || nbr_quality > 255)
+        nbr_quality = quality;
+
+    int  hops = 1;
+    long pred = nbr_quality;
+    while (hops < FLEXNET_NR_MAX_HOPS && pred > quality)
+    {
+        long next = pred * FLEXNET_NR_REF_QUALITY / 256;
+        if (pred - quality <= (pred - next) / 2)
+            break;
+        pred = next;
+        hops++;
+    }
+    long cost = (long)hops * hop_cost;
+    return cost < FLEXNET_RTT_INFINITY ? (int)cost : FLEXNET_RTT_INFINITY - 1;
+}
+
+/* FlexNet cost of an INP3 route.
+ *
+ * @param stt the route's INP3 trip time: one way, 10 ms units
+ * @return the round trip in 100 ms units (at least 1), or -1 when the
+ *         route is withdrawn (60000)
+ */
+int FlexNet_Inp3Cost(int stt)
+{
+    if (stt < 0 || stt >= 60000)
+        return -1;
+    int cost = (2 * stt + 5) / 10;
+    return cost < 1 ? 1 : cost;
+}
+
+/* Should a call in both tables be connected over FlexNet?
+ *
+ * @param enabled     FLEXNETCBYCOST
+ * @param netrom_cost FlexNet_NetromQualityCost / FlexNet_Inp3Cost of the
+ *                    route NET/ROM would use; -1 if it has none usable
+ * @param flex_cost   FlexNet_RouteCost(); -1 if FlexNet has no route
+ * @return TRUE for FlexNet. A tie stays on NET/ROM, the stock path.
+ */
+BOOL FlexNet_CPrefersFlexNet(BOOL enabled, int netrom_cost, int flex_cost)
+{
+    if (!enabled || flex_cost < 0 || flex_cost >= FLEXNET_RTT_INFINITY)
+        return FALSE;
+    return netrom_cost < 0 || flex_cost < netrom_cost;
+}
+
+BOOL FlexNet_CByCostEnabled(void)
+{
+    return g_flexnet_cbycost_enabled;
+}
+
+/* ── Node registry (v2.14) ─────────────────────────────────────────────
+ *
+ * FLEXNETREGISTER YES sends one small JSON report about the node (never
+ * about its users or traffic) 2 min after start-up and then about once a
+ * day, to http://FLEXNETREGISTERHOST/flexnet/register. Off by default.
+ * The POST runs in its own thread: a dead or slow server must never hold
+ * the main loop, where even 1 s drops FlexNet links. Plan and privacy
+ * terms: plans/node-registry/README.md.
+ */
+#define FLEX_REG_HOST_DEFAULT "gw.iw2ohx.net"
+#define FLEX_REG_PATH         "/flexnet/register"
+#define FLEX_REG_HOST_MAX     64
+#define FLEX_REG_INFO_MAX     80
+#define FLEX_REG_FIRST_DELAY  120
+#define FLEX_REG_PERIOD       86400
+#define FLEX_REG_JITTER       3600
+#define FLEX_REG_RETRY        21600
+#define FLEX_REG_BODY_MAX     1024
+#define FLEX_REG_REPLY_MAX    2048
+
+BOOL g_flexnet_register = FALSE;
+char g_flexnet_register_host[FLEX_REG_HOST_MAX + 1] = FLEX_REG_HOST_DEFAULT;
+char g_flexnet_register_info[FLEX_REG_INFO_MAX + 1] = "";
+
+struct FlexRegReport
+{
+    char callsign[12];
+    char alias[10];
+    char flexnet_version[16];
+    char linbpq_version[24];
+    const char * os;
+    int  links_axudp;
+    int  links_kiss;
+    BOOL transit;
+    BOOL l2transit;
+    BOOL crossport;
+    int  destinations;
+    char locator[8];
+    char info[FLEX_REG_INFO_MAX + 1];
+};
+
+static void flex_registry_poll(time_t now);
+
+/* `KEY text` directive: the rest of the line, blanks trimmed, cut at cap-1
+ * bytes. Returns 1 if the line is KEY, 0 otherwise. */
+static int flex_parse_text_line(const char * line, const char * key,
+                                char * out, size_t cap)
+{
+    while (*line == ' ' || *line == '\t') line++;
+    size_t klen = strlen(key);
+    for (size_t i = 0; i < klen; i++)
+        if (toupper((unsigned char)line[i]) != key[i]) return 0;
+    const char * p = line + klen;
+    if (*p != ' ' && *p != '\t' && *p != '=' && *p != ':') return 0;
+    while (*p == ' ' || *p == '\t' || *p == '=' || *p == ':') p++;
+
+    size_t n = 0;
+    while (p[n] && p[n] != '\r' && p[n] != '\n') n++;
+    while (n > 0 && (p[n - 1] == ' ' || p[n - 1] == '\t')) n--;
+    if (n > cap - 1) n = cap - 1;
+    memcpy(out, p, n);
+    out[n] = '\0';
+    return 1;
+}
+
+/* A registry host name: letters, digits, dots and hyphens only, since it
+ * goes into the Host header and the resolver as written. */
+static BOOL flex_registry_host_ok(const char * h)
+{
+    if (!h[0]) return FALSE;
+    for (const char * p = h; *p; p++)
+        if (!isalnum((unsigned char)*p) && *p != '.' && *p != '-')
+            return FALSE;
+    return TRUE;
+}
+
+/* A Maidenhead locator of 4, 6 or 8 characters, normalised to its first
+ * 6 (AA00aa) or 4 when that is all there is; "" for anything else,
+ * including LinBPQ's LAT:LON form, so exact coordinates are never sent. */
+static void flex_registry_locator(const char * in, char * out, size_t cap)
+{
+    out[0] = '\0';
+    size_t n = strlen(in);
+    while (n > 0 && in[n - 1] == ' ') n--;
+    if ((n != 4 && n != 6 && n != 8) || cap < 7) return;
+
+    char l[8];
+    for (size_t i = 0; i < n && i < 6; i++)
+        l[i] = in[i];
+    if (toupper((unsigned char)l[0]) < 'A' || toupper((unsigned char)l[0]) > 'R' ||
+        toupper((unsigned char)l[1]) < 'A' || toupper((unsigned char)l[1]) > 'R' ||
+        !isdigit((unsigned char)l[2]) || !isdigit((unsigned char)l[3]))
+        return;
+    if (n >= 6 &&
+        (toupper((unsigned char)l[4]) < 'A' || toupper((unsigned char)l[4]) > 'X' ||
+         toupper((unsigned char)l[5]) < 'A' || toupper((unsigned char)l[5]) > 'X'))
+        return;
+    if (n == 8 && (!isdigit((unsigned char)in[6]) || !isdigit((unsigned char)in[7])))
+        return;
+
+    size_t keep = n >= 6 ? 6 : 4;
+    for (size_t i = 0; i < keep; i++)
+        out[i] = (char)(i < 2 ? toupper((unsigned char)l[i])
+                        : i < 4 ? l[i] : tolower((unsigned char)l[i]));
+    out[keep] = '\0';
+}
+
+/* Append s to out as a JSON string. Bytes above 0x7E become '?': the info
+ * text comes from bpq32.cfg in whatever code page the sysop used, and
+ * one invalid UTF-8 byte would make the server refuse the whole report.
+ * Returns the new length, or -1 when it does not fit. */
+static int flex_json_str(char * out, size_t cap, int len, const char * s)
+{
+    if (len < 0) return -1;
+    size_t n = (size_t)len;
+    if (n + 1 >= cap) return -1;
+    out[n++] = '"';
+    for (const unsigned char * p = (const unsigned char *)s; *p; p++)
+    {
+        char esc[8];
+        size_t el;
+        if (*p == '"' || *p == '\\')
+        {
+            esc[0] = '\\'; esc[1] = (char)*p; el = 2;
+        }
+        else if (*p < 0x20)
+            el = (size_t)snprintf(esc, sizeof(esc), "\\u%04x", *p);
+        else
+        {
+            esc[0] = *p > 0x7E ? '?' : (char)*p; el = 1;
+        }
+        if (n + el + 1 >= cap) return -1;
+        memcpy(out + n, esc, el);
+        n += el;
+    }
+    if (n + 1 >= cap) return -1;
+    out[n++] = '"';
+    out[n] = '\0';
+    return (int)n;
+}
+
+static int flex_json_raw(char * out, size_t cap, int len, const char * fmt, ...)
+{
+    if (len < 0 || (size_t)len >= cap) return -1;
+    va_list ap;
+    va_start(ap, fmt);
+    int w = vsnprintf(out + len, cap - (size_t)len, fmt, ap);
+    va_end(ap);
+    if (w < 0 || (size_t)w >= cap - (size_t)len) return -1;
+    return len + w;
+}
+
+/* The registry report as JSON. Locator and info appear only when set.
+ *
+ * @return the length written to out, or -1 when it does not fit in cap
+ */
+static int flex_registry_json(const struct FlexRegReport * r, char * out,
+                              size_t cap)
+{
+    int n = flex_json_raw(out, cap, 0, "{\"callsign\":");
+    n = flex_json_str(out, cap, n, r->callsign);
+    n = flex_json_raw(out, cap, n, ",\"alias\":");
+    n = flex_json_str(out, cap, n, r->alias);
+    n = flex_json_raw(out, cap, n, ",\"flexnet_version\":");
+    n = flex_json_str(out, cap, n, r->flexnet_version);
+    n = flex_json_raw(out, cap, n, ",\"linbpq_version\":");
+    n = flex_json_str(out, cap, n, r->linbpq_version);
+    n = flex_json_raw(out, cap, n, ",\"os\":");
+    n = flex_json_str(out, cap, n, r->os ? r->os : "");
+    n = flex_json_raw(out, cap, n,
+                      ",\"links\":{\"axudp\":%d,\"kiss\":%d},\"roles\":[",
+                      r->links_axudp, r->links_kiss);
+    const char * sep = "";
+    if (r->transit)   { n = flex_json_raw(out, cap, n, "%s\"transit\"", sep); sep = ","; }
+    if (r->l2transit) { n = flex_json_raw(out, cap, n, "%s\"l2transit\"", sep); sep = ","; }
+    if (r->crossport) { n = flex_json_raw(out, cap, n, "%s\"crossport\"", sep); }
+    n = flex_json_raw(out, cap, n, "],\"destinations\":%d", r->destinations);
+    if (r->locator[0])
+    {
+        n = flex_json_raw(out, cap, n, ",\"locator\":");
+        n = flex_json_str(out, cap, n, r->locator);
+    }
+    if (r->info[0])
+    {
+        n = flex_json_raw(out, cap, n, ",\"info\":");
+        n = flex_json_str(out, cap, n, r->info);
+    }
+    return flex_json_raw(out, cap, n, "}");
+}
+
+/* The registry's HTTP answer: status code, and the release it names in a
+ * body of the form "ok latest=2.14.0" (latest stays "" if none or if it
+ * is not a dotted version).
+ *
+ * @return the HTTP status, or -1 for a reply that is not HTTP
+ */
+static int flex_registry_parse_reply(const char * reply, char * latest,
+                                     size_t cap)
+{
+    latest[0] = '\0';
+    if (strncmp(reply, "HTTP/1.", 7) != 0 || !reply[7] || reply[8] != ' ')
+        return -1;
+    int status = 0;
+    for (int i = 9; i < 12; i++)
+    {
+        if (!isdigit((unsigned char)reply[i])) return -1;
+        status = status * 10 + (reply[i] - '0');
+    }
+    const char * body = strstr(reply, "\r\n\r\n");
+    if (!body) return status;
+    const char * l = strstr(body + 4, "latest=");
+    if (!l) return status;
+    l += 7;
+    size_t n = 0;
+    while ((isdigit((unsigned char)l[n]) || l[n] == '.') && n < cap - 1) n++;
+    if (n == 0 || !isdigit((unsigned char)l[0]) || !isdigit((unsigned char)l[n - 1]))
+        return status;
+    memcpy(latest, l, n);
+    latest[n] = '\0';
+    return status;
+}
+
+/* Compare dotted versions ("2.14.0", an optional leading 'v' ignored).
+ * @return <0, 0 or >0 as a is older than, equal to or newer than b */
+static int flex_version_cmp(const char * a, const char * b)
+{
+    if (*a == 'v' || *a == 'V') a++;
+    if (*b == 'v' || *b == 'V') b++;
+    while (*a || *b)
+    {
+        long x = strtol(a, (char **)&a, 10);
+        long y = strtol(b, (char **)&b, 10);
+        if (x != y) return x < y ? -1 : 1;
+        if (*a == '.') a++;
+        if (*b == '.') b++;
+        if (!isdigit((unsigned char)*a) && *a) break;
+        if (!isdigit((unsigned char)*b) && *b) break;
+    }
+    return 0;
+}
+
+int FlexNet_CHopCost(void)
+{
+    return g_flexnet_chopcost;
 }
 
 /* FLEXNETLT3BYTE — accept a 3-byte "1n\r" as LINK_TIME. Default NO, so
@@ -3368,6 +3694,32 @@ static void flex_load_config(void)
                                  &g_flexnet_pcf_quiesce)) continue;
         if (flex_parse_bool_line(line, "FLEXNETCFALLBACK",
                                  &g_flexnet_cfallback_enabled)) continue;
+        if (flex_parse_bool_line(line, "FLEXNETCBYCOST",
+                                 &g_flexnet_cbycost_enabled)) continue;
+        if (flex_parse_size_line(line, "FLEXNETCHOPCOST", 0,
+                                 FLEXNET_CHOPCOST_MAX, &g_flexnet_chopcost))
+            continue;
+        /* Before FLEXNETREGISTER, whose keyword is their prefix. */
+        {
+            char host[FLEX_REG_HOST_MAX + 1];
+            if (flex_parse_text_line(line, "FLEXNETREGISTERHOST", host,
+                                     sizeof(host)))
+            {
+                if (flex_registry_host_ok(host))
+                    snprintf(g_flexnet_register_host,
+                             sizeof(g_flexnet_register_host), "%s", host);
+                else
+                    flex_cfg_warn("FLEXNETREGISTERHOST: not a host name - %s kept",
+                                  g_flexnet_register_host);
+                continue;
+            }
+        }
+        if (flex_parse_text_line(line, "FLEXNETREGISTERINFO",
+                                 g_flexnet_register_info,
+                                 sizeof(g_flexnet_register_info)))
+            continue;
+        if (flex_parse_bool_line(line, "FLEXNETREGISTER",
+                                 &g_flexnet_register)) continue;
         if (flex_parse_size_line(line, "FLEXNETMAXLINKS", FLEXNET_MIN_SESSIONS,
                                  FLEXNET_CAP_SESSIONS, &g_cfg_max_sessions))
             continue;
@@ -4960,6 +5312,7 @@ void FlexNet_Timer(void)
     flex_link_opts_poll(now);
     flex_flink_purge_poll(now);
     flex_stat_sample(now);
+    flex_registry_poll(now);
 
     /* v2.x #1 — on-disk path cache: one-shot load on first tick,
        then periodic save when at least one cache row has changed
@@ -12714,6 +13067,233 @@ int FlexNet_FindRoute(unsigned char * axcall)
                   target_base);
     g_findroute_last_dest = -1;
     return 0;  /* not a FlexNet destination */
+}
+
+/* Cost from here of the FlexNet route a connect to axcall would take,
+ * without touching FlexNet_FindRoute's single-shot cache.
+ *
+ * @param axcall the target, AX.25 format
+ * @return cost in 100 ms units, 1 for a FLEXNETEXTERNAL station (heard
+ *         directly), -1 when FlexNet has no route
+ */
+int FlexNet_RouteCost(unsigned char * axcall)
+{
+    char target[20] = {0};
+    ConvFromAX25(axcall, (unsigned char *)target);
+    {
+        int sl = (int)strlen(target);
+        while (sl > 0 && target[sl - 1] == ' ') target[--sl] = '\0';
+    }
+    if (target[0] == '\0')
+        return -1;
+    if (flex_external_port(target))
+        return 1;
+    int best = flex_find_dest_for_target(target);
+    if (best < 0)
+        return -1;
+    int c = flex_dest_cost_here(FlexNetDests[best].rtt,
+                                FlexNetDests[best].via_session_idx);
+    return c < FLEXNET_RTT_INFINITY ? c : -1;
+}
+
+/* ── Node registry: snapshot, worker thread, schedule (v2.14) ───────── */
+
+extern char LOCATOR[];
+extern char MYALIASLOPPED[10];
+SOCKET OpenHTTPSock(char * Host);
+
+/* Hand-over between FlexNet_Timer and the worker. The timer fills host and
+   body and sets busy before starting the thread; neither changes until the
+   worker publishes its result under the node Semaphore and sets done. */
+static struct
+{
+    volatile BOOL busy;
+    volatile BOOL done;
+    char host[FLEX_REG_HOST_MAX + 1];
+    char body[FLEX_REG_BODY_MAX];
+    int  status;
+    char latest[16];
+    char err[48];
+} g_reg;
+
+static time_t g_reg_next;
+static time_t g_reg_latest_said;
+
+/* The report, taken on the main thread: the tables are not locked for
+   the worker. */
+static void flex_registry_snapshot(struct FlexRegReport * r)
+{
+    memset(r, 0, sizeof(*r));
+
+    char nc[20] = {0};
+    snprintf(nc, sizeof(nc), "%.10s", (const char *)MYNODECALL);
+    for (int i = 0; nc[i]; i++)
+        if (nc[i] == ' ') { nc[i] = '\0'; break; }
+    snprintf(r->callsign, sizeof(r->callsign), "%.11s", nc);
+    snprintf(r->alias, sizeof(r->alias), "%s", MYALIASLOPPED);
+    {
+        size_t n = strlen(r->alias);
+        while (n > 0 && r->alias[n - 1] == ' ') r->alias[--n] = '\0';
+    }
+    snprintf(r->flexnet_version, sizeof(r->flexnet_version), "%s",
+             FLEXNET_VERSION_STR[0] == 'v' ? FLEXNET_VERSION_STR + 1
+                                           : FLEXNET_VERSION_STR);
+    snprintf(r->linbpq_version, sizeof(r->linbpq_version), "%s", VersionString);
+#ifdef WIN32
+    r->os = "windows";
+#else
+    r->os = "linux";
+#endif
+    for (int i = 0; i < g_flex_max_sessions; i++)
+    {
+        const struct FLEXNET_SESSION * s = &FlexNetSessions[i];
+        if (!s->active || !flex_l2_connected(s->LINK)) continue;
+        if (flex_flink_is_kiss(s->port)) r->links_kiss++;
+        else r->links_axudp++;
+    }
+    r->transit   = g_flexnet_transit_enabled;
+    r->l2transit = g_flexnet_l2_transit_enabled;
+    r->crossport = g_flexnet_crossport_enabled;
+    for (int i = 0; i < FlexNetDestCount; i++)
+        if (FlexNetDests[i].rtt < FLEXNET_RTT_INFINITY) r->destinations++;
+    flex_registry_locator(LOCATOR, r->locator, sizeof(r->locator));
+    snprintf(r->info, sizeof(r->info), "%s", g_flexnet_register_info);
+}
+
+static void flex_registry_publish(int status, const char * latest,
+                                  const char * err)
+{
+    GetSemaphore(&Semaphore, 61);
+    g_reg.status = status;
+    snprintf(g_reg.latest, sizeof(g_reg.latest), "%s", latest);
+    snprintf(g_reg.err, sizeof(g_reg.err), "%s", err);
+    g_reg.done = TRUE;
+    FreeSemaphore(&Semaphore);
+}
+
+static void flex_registry_thread(void * arg)
+{
+    (void)arg;  /* _beginthread signature; everything is in g_reg */
+    char header[320];
+    char reply[FLEX_REG_REPLY_MAX];
+    char latest[16];
+    int  rlen = 0;
+
+    SOCKET sock = OpenHTTPSock(g_reg.host);
+    if (sock == 0 || sock == INVALID_SOCKET)
+    {
+        flex_registry_publish(-1, "", "no connection");
+        return;
+    }
+
+#ifdef WIN32
+    DWORD tmo = 15000;
+#else
+    struct timeval tmo = { 15, 0 };
+#endif
+    setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, (const char *)&tmo, sizeof(tmo));
+    setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO, (const char *)&tmo, sizeof(tmo));
+
+    int blen = (int)strlen(g_reg.body);
+    int hlen = snprintf(header, sizeof(header),
+        "POST " FLEX_REG_PATH " HTTP/1.1\r\n"
+        "Host: %s\r\n"
+        "Content-Type: application/json\r\n"
+        "Content-Length: %d\r\n"
+        "User-Agent: linbpq-flexnet/%s\r\n"
+        "Connection: close\r\n\r\n",
+        g_reg.host, blen, FLEXNET_VERSION_STR);
+
+    if (hlen <= 0 || hlen >= (int)sizeof(header) ||
+        send(sock, header, hlen, 0) != hlen ||
+        send(sock, g_reg.body, blen, 0) != blen)
+    {
+        closesocket(sock);
+        flex_registry_publish(-1, "", "send failed");
+        return;
+    }
+
+    for (;;)
+    {
+        int got = recv(sock, reply + rlen, (int)sizeof(reply) - 1 - rlen, 0);
+        if (got <= 0) break;
+        rlen += got;
+        if (rlen >= (int)sizeof(reply) - 1) break;
+    }
+    closesocket(sock);
+    reply[rlen] = '\0';
+
+    int status = flex_registry_parse_reply(reply, latest, sizeof(latest));
+    if (status < 0)
+        flex_registry_publish(-1, "", rlen ? "not an HTTP reply" : "no reply");
+    else
+        flex_registry_publish(status, latest, "");
+}
+
+/* Called from FlexNet_Timer. Collects the worker's result, and starts the
+   next report when one is due. One console line per failed report and at
+   most one "available" line a day; nothing on success. */
+static void flex_registry_poll(time_t now)
+{
+    if (g_reg.done)
+    {
+        if (g_reg.status == 200)
+        {
+            FlexNet_Log("REGISTRY: report to %s accepted latest=%s",
+                        g_reg.host, g_reg.latest);
+            if (g_reg.latest[0] &&
+                flex_version_cmp(g_reg.latest, FLEXNET_VERSION_STR) > 0 &&
+                now - g_reg_latest_said >= FLEX_REG_PERIOD)
+            {
+                Consoleprintf("linbpq-flexnet %s is available (this node runs %s)",
+                              g_reg.latest, FLEXNET_VERSION_STR);
+                g_reg_latest_said = now;
+            }
+        }
+        else if (g_reg.status == 429)
+            FlexNet_Log("REGISTRY: %s says too many reports (429)", g_reg.host);
+        else
+        {
+            if (g_reg.status > 0)
+                Consoleprintf("FlexNet registry: report to %s failed: HTTP %d",
+                              g_reg.host, g_reg.status);
+            else
+                Consoleprintf("FlexNet registry: report to %s failed: %s",
+                              g_reg.host, g_reg.err);
+            if (g_reg_next - now > FLEX_REG_RETRY)
+                g_reg_next = now + FLEX_REG_RETRY;
+        }
+        g_reg.done = FALSE;
+        g_reg.busy = FALSE;
+    }
+
+    if (!g_flexnet_register || g_reg.busy)
+        return;
+    if (g_reg_next == 0)
+    {
+        g_reg_next = now + FLEX_REG_FIRST_DELAY;
+        return;
+    }
+    if (now < g_reg_next)
+        return;
+
+    /* Offset from the node call, not rand(): unseeded, rand() would give
+       every node restarted together the same "random" hour. */
+    unsigned int h = (unsigned int)now;
+    for (const UCHAR * c = MYNODECALL; *c && *c != ' '; c++)
+        h = h * 31u + *c;
+    g_reg_next = now + FLEX_REG_PERIOD + (time_t)(h % FLEX_REG_JITTER);
+
+    struct FlexRegReport r;
+    flex_registry_snapshot(&r);
+    if (flex_registry_json(&r, g_reg.body, sizeof(g_reg.body)) < 0)
+    {
+        Consoleprintf("FlexNet registry: report too long - not sent");
+        return;
+    }
+    snprintf(g_reg.host, sizeof(g_reg.host), "%s", g_flexnet_register_host);
+    g_reg.busy = TRUE;
+    _beginthread(flex_registry_thread, 0, NULL);
 }
 
 /* ── Get FlexNet Neighbor AX.25 Callsign ────────────────────────────── */

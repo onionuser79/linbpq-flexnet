@@ -191,6 +191,7 @@ typedef struct _TRANSPORTENTRY
 	int apiSeq;				// for OARC event reporting
 	time_t lastStatusSentTime;
 
+	UCHAR LISTENPID;		// linbpq-flexnet v2.14: LISTEN -P filter, 0 = all frames
 
 } TRANSPORTENTRY;
 
@@ -1653,6 +1654,15 @@ BOOL FlexNet_CFallbackEnabled(void);
 BOOL FlexNet_CFallbackWanted(BOOL enabled, int service, BOOL spy,
 			     BOOL has_partner, int flex_port);
 BOOL FlexNet_NetromConnectFailed(TRANSPORTENTRY * L4, TRANSPORTENTRY * Partner);
+/* v2.14 FLEXNETCBYCOST: a call in both tables goes the cheaper way. */
+BOOL FlexNet_CByCostEnabled(void);
+int  FlexNet_CHopCost(void);
+int  FlexNet_NetromQualityCost(int quality, int nbr_quality, int hop_cost);
+int  FlexNet_Inp3Cost(int stt);
+BOOL FlexNet_CPrefersFlexNet(BOOL enabled, int netrom_cost, int flex_cost);
+int  FlexNet_RouteCost(unsigned char * axcall);
+/* v2.14 LISTEN -P: PID of an I or UI frame, -1 for any other (Moncode.c). */
+int  MonFramePID(MESSAGE * msg);
 BOOL FlexNet_GetNeighborCall(int port, unsigned char * axcall_out);
 BOOL FlexNet_IsPeerFlexNetMapped(unsigned char * peer_axcall, int bpq_port);
 int  FlexNet_PeerLinkOpts(unsigned char * peer_axcall, int bpq_port);

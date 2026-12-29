@@ -7,6 +7,7 @@ command details are in [README.md](README.md); protocol details in
 
 | Version | Date | LinBPQ base | Highlights |
 |---|---|---|---|
+| [2.14.0](#v2140--2026-12-29) | 2026-12-29 | 6.0.26.8 | `C` chooses NET/ROM or FlexNet by cost; opt-in public node list; `LISTEN -P CE` |
 | [2.13.1](#v2131--2026-12-28) | 2026-12-28 | 6.0.26.8 | Upstream rebase (ARDOP Burst fix, telnet option parsing); debug trace rotates by size |
 | [2.13.0](#v2130--2026-12-24) | 2026-12-24 | 6.0.26.7 | `FLINK`: FlexNet links added and removed at runtime; table sizes set in `bpq32.cfg` |
 | [2.12.1](#v2121--2026-12-21) | 2026-12-21 | 6.0.26.7 | Split horizon lets a much cheaper route through; upstream rebase |
@@ -63,6 +64,44 @@ command details are in [README.md](README.md); protocol details in
 **Upgrade:** a node that rotates the trace with logrotate should either
 drop that rule or set `FLEXNETLOGSIZE 0`: both write `.1`, `.2`. No wire
 change.
+
+## v2.14.0 — 2026-12-29
+
+**`C` takes the cheaper of NET/ROM and FlexNet, nodes can list
+themselves on a public page, and `LISTEN` can show FlexNet frames
+only.**
+
+- **`C` chooses by cost (`FLEXNETCBYCOST`, default `YES`).** A plain
+  `C <call>` for a call in both the NET/ROM nodes table and the FlexNet
+  destination table used to go over NET/ROM, falling back to FlexNet
+  only after NET/ROM had retried out. Now both routes are put on the
+  FlexNet scale (round-trip time, 100 ms units) and the cheaper one is
+  used; a tie stays on NET/ROM. An INP3 route counts as twice its trip
+  time; a quality-only NET/ROM route counts as its estimated hops ×
+  `FLEXNETCHOPCOST` (default 10, one second per hop). Aliases, service
+  connects and explicit ports are unchanged. See
+  [README](README.md#flexnetcbycost-yesno-and-flexnetchopcost-n).
+- **Node registry (`FLEXNETREGISTER`, default `NO`).** A node that opts
+  in sends a small report about itself — callsign, alias, versions, OS,
+  number of FlexNet links, roles, size of the destination table, and an
+  optional Maidenhead locator and info line — 2 minutes after start-up
+  and then once a day, and is listed at
+  <https://gw.iw2ohx.net/flexnet/>. Nothing about users or traffic is
+  sent. The report runs in its own thread; a failure prints one console
+  line. `FLEXNETREGISTERHOST` and `FLEXNETREGISTERINFO` set the server
+  and the text shown. The server is in `registry/`. See
+  [README](README.md#node-registry-flexnetregister-flexnetregisterhost-flexnetregisterinfo).
+- **`LISTEN <ports> -P <pid>`** shows only I and UI frames of one
+  protocol, e.g. `LIS 2 -P CE` for FlexNet, as (X)Net's
+  `monitor -p CE`. See [README](README.md#listen-ports--p-pid--monitor-one-protocol).
+
+**Upgrade:** `cMain.c` joins the overlaid files: copy it with the
+others (README step 3). `C` behaviour changes by default: set
+`FLEXNETCBYCOST NO` to keep NET/ROM first. Nothing is reported unless
+`FLEXNETREGISTER YES` is set.
+
+**Wire:** no FlexNet change. With `FLEXNETREGISTER YES` the node makes
+one HTTP request a day to the registry host.
 
 ## v2.13.1 — 2026-12-28
 

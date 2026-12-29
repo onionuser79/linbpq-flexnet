@@ -2136,6 +2136,7 @@ VOID LISTENCMD(TRANSPORTENTRY * Session, char * Bufferptr, char * CmdTail, struc
 	struct PORTCONTROL * PORT = NULL;
 	char ListenPortList[128] = "";
 	int len = 0;
+	int ListenPid = 0;			// linbpq-flexnet v2.14: -P <pid>, 0 = all frames
 
 	ptr = strtok_s(CmdTail, " ,", &Context);
 
@@ -2145,12 +2146,34 @@ VOID LISTENCMD(TRANSPORTENTRY * Session, char * Bufferptr, char * CmdTail, struc
 	{
 		Bufferptr = Cmdprintf(Session, Bufferptr, "Listening disabled\r");
 		Session->LISTEN = 0;
+		Session->LISTENPID = 0;
 		SendCommandReply(Session, REPLYBUFFER, (int)(Bufferptr - (char *)REPLYBUFFER));
 		return;
 	}
 
 	while (ptr)
 	{
+		//	linbpq-flexnet v2.14: "-P CE" (or "-PCE") limits the listen to
+		//	I and UI frames with that PID, as (X)Net's monitor -p
+
+		if (memcmp(ptr, "-P", 2) == 0)
+		{
+			char * Hex = ptr[2] ? &ptr[2] : strtok_s(NULL, ", ", &Context);
+			char * End = NULL;
+			long Pid = Hex ? strtol(Hex, &End, 16) : 0;
+
+			if (Hex == NULL || End == Hex || *End || Pid < 1 || Pid > 0xFF)
+			{
+				Bufferptr = Cmdprintf(Session, Bufferptr,
+					"Invalid PID - use -P with a hex PID, eg -P CE for FlexNet\r");
+				SendCommandReply(Session, REPLYBUFFER, (int)(Bufferptr - (char *)REPLYBUFFER));
+				return;
+			}
+			ListenPid = (int)Pid;
+			ptr = strtok_s(NULL, ", ", &Context);
+			continue;
+		}
+
 		Port = atoi(ptr);
 
 		if (Port == 0 && NUMBEROFPORTS == 1)
@@ -2194,6 +2217,10 @@ VOID LISTENCMD(TRANSPORTENTRY * Session, char * Bufferptr, char * CmdTail, struc
 	}
 
 	Session->LISTEN = ListenMask;
+	Session->LISTENPID = ListenMask ? (UCHAR)ListenPid : 0;
+
+	if (ListenMask && ListenPid && len < (int)sizeof(ListenPortList) - 16)
+		len += sprintf(&ListenPortList[len], ", PID %02X only", ListenPid);
 
 	if (ListenMask)
 	{
@@ -2657,6 +2684,53 @@ BOOL FlexNet_NetromConnectFailed(TRANSPORTENTRY * L4, TRANSPORTENTRY * Partner)
 	return TRUE;
 }
 
+/* linbpq-flexnet v2.14 FLEXNETCBYCOST: FlexNet-equivalent cost of the
+ * route NET/ROM would use for Dest, picked as ACTIVATE_DEST (L3Code.c)
+ * picks it: the selected route, else the first INP3 route when
+ * PREFERINP3 is set, else the first NET/ROM route.
+ *
+ * @return cost in 100 ms units, -1 when no usable route is known
+ */
+static int FlexNet_NetromDestCost(struct DEST_LIST * Dest)
+{
+	int Route = Dest->DEST_ROUTE;
+
+	if (Route == 0)
+	{
+		if (PREFERINP3ROUTES && Dest->INP3ROUTE[0].ROUT_NEIGHBOUR)
+			Route = 4;
+		else if (Dest->NRROUTE[0].ROUT_NEIGHBOUR)
+			Route = 1;
+		else if (Dest->INP3ROUTE[0].ROUT_NEIGHBOUR)
+			Route = 4;
+		else
+			return -1;
+	}
+
+	if (Route >= 1 && Route <= 3)
+	{
+		struct NR_DEST_ROUTE_ENTRY * NR = &Dest->NRROUTE[Route - 1];
+
+		if (NR->ROUT_NEIGHBOUR == NULL)
+			return -1;
+
+		return FlexNet_NetromQualityCost(NR->ROUT_QUALITY,
+			NR->ROUT_NEIGHBOUR->NEIGHBOUR_QUAL, FlexNet_CHopCost());
+	}
+
+	if (Route >= 4 && Route <= 6)
+	{
+		struct INP3_DEST_ROUTE_ENTRY * IR = &Dest->INP3ROUTE[Route - 4];
+
+		if (IR->ROUT_NEIGHBOUR == NULL)
+			return -1;
+
+		return FlexNet_Inp3Cost(IR->STT);
+	}
+
+	return -1;
+}
+
 VOID CMDC00(TRANSPORTENTRY * Session, char * Bufferptr, char * CmdTail, struct CMDX * CMD)
 {
 	//	PROCESS CONNECT COMMAND
@@ -2969,10 +3043,31 @@ NoPort:
 			
 		while (n--)
 		{
-			if (CompareCalls(Dest->DEST_CALL, axcalls))	
+			if (CompareCalls(Dest->DEST_CALL, axcalls))
 			{
-				DoNetromConnect(Session, Bufferptr, Dest, Spy, Service);
-				return;
+				//	linbpq-flexnet v2.14 FLEXNETCBYCOST: a plain connect to a
+				//	call FlexNet also routes, more cheaply, goes on to the
+				//	FlexNet check below. A service connect names an
+				//	application on the NET/ROM node, so it stays.
+
+				int NrCost = -1, FlexCost = -1;
+				BOOL ToFlexNet = FALSE;
+
+				if (Service == -1 && FlexNet_CByCostEnabled())
+				{
+					NrCost = FlexNet_NetromDestCost(Dest);
+					FlexCost = FlexNet_RouteCost(axcalls);
+					ToFlexNet = FlexNet_CPrefersFlexNet(TRUE, NrCost, FlexCost);
+					FlexNet_Log("CBYCOST: %.*s netrom=%d flexnet=%d -> %s",
+						TextCallLen, TextCall, NrCost, FlexCost, ToFlexNet ? "FlexNet" : "NET/ROM");
+				}
+
+				if (!ToFlexNet)
+				{
+					DoNetromConnect(Session, Bufferptr, Dest, Spy, Service);
+					return;
+				}
+				break;
 			}
 			Dest++;
 		}
