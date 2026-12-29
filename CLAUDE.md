@@ -332,7 +332,7 @@ It holds only the files that differ from upstream `g8bpq/linbpq`
 
 | Ours only (new) | Modified from upstream |
 |---|---|
-| `FlexNetCode.c` — the FlexNet implementation | `Cmd.c` (`V`, `FL`, `D` commands; v2.12 `FlexNet_NetromConnectFailed` + `FlexNetCSkipNetrom`) |
+| `FlexNetCode.c` — the FlexNet implementation | `Cmd.c` (`V`, `FL`, `D` commands; v2.12 `FlexNet_NetromConnectFailed` + `FlexNetCSkipNetrom`; v2.14 `FlexNet_NetromDestCost` + CBYCOST branch in CMDC00, `LISTEN -P`), `cMain.c` (v2.14: one check in `DoListenMonitor`, `L4->LISTENPID` vs `MonFramePID`) |
 | `flexnet_l3.c` / `flexnet_l3.h` | `L2Code.c`, `asmstrucs.h`, `bpqaxip.c`, `makefile`, `HTTPcode.c` (v2.11.5: two NULL guards only, patch 0002), `Moncode.c` (v2.11.6: `DISPLAYIPDATAGRAM` rewritten, callers pass bytes present; v2.11.7: `DISPLAYFLEXNET` for PID 0xCE + `DISPLAYOTHERPID` default, output capped at `MON_CE_BUDGET` 600 because the smallest caller buffer is 1000), `L4Code.c` (v2.12: one hook in `L4CONNECTFAILED` → `FlexNet_NetromConnectFailed`, FLEXNETCFALLBACK) |
 
 `patches/` holds stand-alone fixes to **stock** LinBPQ paths (0001 = L2
@@ -342,7 +342,7 @@ the APPL name → Telnet `ATTACH` aliases fail via L2/FlexNet; issue #1,
 `research/patch0001_2026-10-02/LIVE_TEST.md`; **folded into the overlay in v2.3.1**). A patch is not in the overlay until a release folds it in;
 the upstream variant is CRLF and protected by `.gitattributes`.
 
-Those modified files (eight since v2.12) are the **entire upstream-rebase conflict surface** —
+Those modified files (nine since v2.14: `cMain.c` joined) are the **entire upstream-rebase conflict surface** —
 the weekly upstream watcher flags exactly these. Everything else in a build
 tree comes from upstream untouched.
 
@@ -566,6 +566,23 @@ Three compile-time switches, and the way to set them is not obvious:
   were removed in the same deploy (Marco's decision; iw2ohx-gw-ops 30f6ad6).
   Don't reinstate logrotate for this file. Each file
   now opens with a dated `LOG-OPEN` line (helps the time-only-stamp trap).
+- **v2.14 (2026-12-29)**: `FLEXNETCBYCOST` (default YES) — CMDC00's NET/ROM
+  callsign match asks `FlexNet_NetromDestCost(Dest)` (route picked as
+  `ACTIVATE_DEST` would: active, else INP3[0] if PREFERINP3, else NR[0]) and
+  `FlexNet_RouteCost(axcalls)` (no FindRoute cache side effect); FlexNet only
+  if strictly cheaper, then `break` falls to the existing FlexNet block. INP3
+  STT is one-way 10 ms → cost (2*STT+5)/10. Quality → hops × FLEXNETCHOPCOST
+  (192/256 decay). Alias and service connects never compared. Live check:
+  `C DK0WUE` on -13 answered `Connected to DK0WUE` (FlexNet; NET/ROM answers
+  `ALIAS:CALL`). Silent build logs nothing; flexdebug logs `CBYCOST:`.
+  `FLEXNETREGISTER`: worker thread via `OpenHTTPSock` + `g_reg` hand-over
+  under `Semaphore`; poll in `FlexNet_Timer`. `flex_parse_bool_line` returns 1
+  on a longer keyword (FLEXNETREGISTERHOST matches FLEXNETREGISTER), so the
+  HOST/INFO lines are parsed BEFORE the bool. First report at +120 s comes
+  before -14 relinks (~3 min), so counts are low until the next day's report.
+  Server: `registry/` on gw :8780, Apache port-80 exemption for
+  `/flexnet/register` (markers `BEGIN flexnet-registry`). `LISTEN -P`:
+  `TRANSPORTENTRY.LISTENPID` (appended at the end of the struct).
 - `ConvFromAX25()` writes **more than 10 chars**. Normalised-callsign buffers
   are `char buf[20]`, never `char buf[FLEXNET_MAX_CALLSIGN]` — a real overflow
   was fixed from getting this wrong.
@@ -574,7 +591,7 @@ Three compile-time switches, and the way to set them is not obvious:
 
 Two constants at the top of `FlexNetCode.c`:
 
-- `FLEXNET_VERSION_STR` (currently `"v2.13.1"`) — user-facing, shown by `V`.
+- `FLEXNET_VERSION_STR` (currently `"v2.14.0"`) — user-facing, shown by `V`.
   Bump every release, **including version-string-only releases**: the string
   tracks the upstream baseline even when nothing functional changed.
 - `FLEXNET_VERSION_PROTO` (currently `"linbpq-1.9"`) — wire-visible identity in

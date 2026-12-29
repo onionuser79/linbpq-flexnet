@@ -404,3 +404,24 @@ Since v2.13 the tables are runtime-sized: a test that declares
 includes `unit_learned_store.h` and calls `unit_bind_learned()` after every
 memset of the array.
 
+
+## v2.14: `run_cbycost.sh`, `run_registry.sh`, `run_listen_pid.sh`
+
+`run_cbycost.sh` pins the `FLEXNETCBYCOST` arithmetic: the hop estimate
+from NET/ROM quality (first hop = neighbour quality, ×192/256 per further
+hop, nearest step), INP3 trip time to round-trip cost (10 ms one way →
+100 ms units, at least 1, 60000 = withdrawn), and the decision (FlexNet
+only when strictly cheaper; a tie stays NET/ROM).
+
+`run_registry.sh` pins the registry report: the JSON (roles list,
+optional locator/info, escaping, bytes above 0x7E as `?`, exact-fit and
+one-short buffers), the reply parser (`HTTP/1.x NNN`, `latest=` only from
+the body and only a dotted version), version compare, the Maidenhead
+filter (a `LAT,LON` locator is never sent) and the text/host directives
+(no header injection through `FLEXNETREGISTERHOST`).
+
+`run_listen_pid.sh` pins `MonFramePIDBytes()` (`Moncode.c`): the PID of
+I and UI frames through 0–8 digis, -1 for S/U frames, truncated frames,
+a missing end-of-address bit and text lines from non-AX.25 drivers.
+
+The registry server has its own pytest suite in `registry/test_app.py`.

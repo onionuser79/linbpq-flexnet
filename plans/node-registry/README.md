@@ -1,6 +1,16 @@
 # linbpq-flexnet node registry — plan
 
-Plan, not scheduled · 2026-12-24 · see also [ROADMAP.md](../../ROADMAP.md)
+Plan 2026-12-24 · **phases 1 and 2 shipped in v2.14.0 (2026-12-29)** · see also [ROADMAP.md](../../ROADMAP.md)
+
+> **Status.** The service runs at <https://gw.iw2ohx.net/flexnet/> (code in
+> [registry/](../../registry/README.md)) and the node directives are in
+> v2.14.0. Decided at implementation: the removal contact is a GitHub issue
+> or a packet message to the maintainer (no e-mail published); the page is a
+> table, no map; a `LAT,LON` `LOCATOR` is never sent, only a Maidenhead one
+> cut to 6 characters; the daily offset comes from the node call, not a
+> random number; a failed report is retried after 6 h. Open: phase 0 (UK map
+> tag, waiting for the map maintainer), phase 3 (announcement), HAMNET
+> reachability.
 
 ## Goal and scope
 

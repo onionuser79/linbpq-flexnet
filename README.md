@@ -1,4 +1,4 @@
-# linbpq-flexnet v2.13.1
+# linbpq-flexnet v2.14.0
 
 FlexNet routing for **LinBPQ**. A LinBPQ node gains a native FlexNet
 (CE/CF) protocol stack alongside its NET/ROM stack, so it can peer with
@@ -43,8 +43,9 @@ entry with the `F` flag, or a `FLEXNETLINK=` neighbour on a KISS port:
 - Outbound: `C <call>` from the BPQ console reaches any FlexNet
   destination. The node's own callsign is kept in the digipeater chain,
   so remote stations see the connection coming from this node. A call
-  that NET/ROM also knows is tried over NET/ROM first and, if that
-  connect fails, over FlexNet (`FLEXNETCFALLBACK`).
+  that NET/ROM also knows goes the cheaper way, comparing the NET/ROM
+  route with the FlexNet one (`FLEXNETCBYCOST`); a NET/ROM connect that
+  fails is tried again over FlexNet (`FLEXNETCFALLBACK`).
 - A routing reset on a live link on demand (`FLRESET`), as (X)Net's
   sysop can send one.
 - Inbound: FlexNet users can connect to the node, to its applications,
@@ -56,7 +57,10 @@ entry with the `F` flag, or a `FLEXNETLINK=` neighbour on a KISS port:
   route request / end of routes, every route record (call, SSID range,
   cost), sequence frames and path requests/replies. Frames with any
   other protocol identifier the monitor does not decode show their PID
-  and the start of the payload instead of nothing.
+  and the start of the payload instead of nothing. `LISTEN <port> -P CE`
+  shows only the FlexNet frames, as (X)Net's `monitor -p CE`.
+- An opt-in listing on a public page of linbpq-flexnet nodes
+  (`FLEXNETREGISTER`, off by default).
 - PC/Flexnet compatibility: link-timing and route-exchange rules that
   PC/Flexnet requires to keep the link up.
 - A link the node opens itself (`FLEXNETLINK=`) comes up at once when
@@ -131,11 +135,11 @@ build or may lose upstream changes.
 
 ```bash
 cd ~/linbpq-build
-for f in asmstrucs.h bpqaxip.c L2Code.c L4Code.c Cmd.c HTTPcode.c Moncode.c makefile; do
+for f in asmstrucs.h bpqaxip.c L2Code.c L4Code.c Cmd.c HTTPcode.c Moncode.c cMain.c makefile; do
     [ -f "$f.orig" ] || cp "$f" "$f.orig"          # keep the originals once
 done
 for f in FlexNetCode.c flexnet_l3.c flexnet_l3.h \
-         asmstrucs.h bpqaxip.c L2Code.c L4Code.c Cmd.c HTTPcode.c Moncode.c makefile; do
+         asmstrucs.h bpqaxip.c L2Code.c L4Code.c Cmd.c HTTPcode.c Moncode.c cMain.c makefile; do
     cp ~/linbpq-flexnet/$f .
 done
 ```
@@ -197,7 +201,7 @@ On the node console:
 
 ```
 V
-Version 6.0.26.8 (64 bit) and FlexNet v2.13.1
+Version 6.0.26.8 (64 bit) and FlexNet v2.14.0
 ```
 
 The `and FlexNet vX.Y.Z` suffix confirms the module is present. Then
@@ -417,6 +421,11 @@ by a space, `=` or `:`. Boolean values: `YES`/`NO`, `ON`/`OFF`, `1`/`0`,
 | `FLEXNETPCFQUIESCE YES\|NO` | `YES` | Follow PC/Flexnet's route-exchange rule |
 | `FLEXNETLT3BYTE YES\|NO` | `NO` | Accept 3-byte link-time frames |
 | `FLEXNETCFALLBACK YES\|NO` | `YES` | Retry a failed NET/ROM `C <call>` over FlexNet |
+| `FLEXNETCBYCOST YES\|NO` | `YES` | `C <call>` for a call in both tables goes the cheaper way |
+| `FLEXNETCHOPCOST n` | `10` | FlexNet cost (100 ms units) one NET/ROM hop counts as (0–6000) |
+| `FLEXNETREGISTER YES\|NO` | `NO` | Send a daily report to the public list of linbpq-flexnet nodes |
+| `FLEXNETREGISTERHOST host` | `gw.iw2ohx.net` | Where the report goes |
+| `FLEXNETREGISTERINFO text` | none | A line of text for the list (up to 80 characters) |
 | `FLEXNET=YES\|NO` | `NO` | In a KISS port block: FlexNet on this port |
 | `FLEXNETLINK=call [F<opts>]` | none | In a KISS port block: a FlexNet neighbour on this port. In an AXUDP port block: keep the link to this `MAP … F` neighbour up |
 | `FLEXNETMAXLINKS n` | `8` | FlexNet neighbours at once (1–64) |
@@ -719,6 +728,90 @@ service connect (`C 12@DEST`) and a spy connect (`Z`) end with the usual
 `NO`, every failed NET/ROM connect ends with `Failure with`. To force
 FlexNet without waiting for NET/ROM to fail, give the port and the
 neighbour: `C 3 DEST V NODEB`.
+
+With `FLEXNETCBYCOST YES` (the default) a call FlexNet reaches more
+cheaply does not go over NET/ROM in the first place, so this fallback
+only applies to calls whose NET/ROM route looked cheaper.
+
+### `FLEXNETCBYCOST YES|NO` and `FLEXNETCHOPCOST n`
+
+Default `YES`. When `C <call>` names a call that is in both LinBPQ's
+NET/ROM nodes table and the FlexNet destination table, the node
+compares the two routes and connects the cheaper way. With `NO`, NET/ROM
+is always tried first, as before v2.14.
+
+Both sides are put on the FlexNet scale, a round-trip time in units of
+100 ms (the cost `D` shows):
+
+| NET/ROM route the node would use | FlexNet-equivalent cost |
+|---|---|
+| INP3 route (has a trip time) | twice the INP3 trip time, so 250 ms one way = 5 |
+| NET/ROM route (quality only) | estimated hops × `FLEXNETCHOPCOST` |
+
+The route is the one NET/ROM would take: the active route if there is
+one, otherwise the first INP3 route when `PREFERINP3` is on, otherwise
+the best quality route. Hops are estimated from the quality: a route at
+the first neighbour's own quality is one hop, and each further hop
+multiplies the quality by 192/256 (the classic NET/ROM default link
+quality). With the default `FLEXNETCHOPCOST 10`, a NET/ROM hop counts
+as a 1-second FlexNet link:
+
+| Neighbour quality | Route quality | Hops | Cost |
+|---|---|---|---|
+| 192 | 192 | 1 | 10 |
+| 255 | 192 | 2 | 20 |
+| 192 | 144 | 2 | 20 |
+| 192 | 100 | 3 | 30 |
+
+The FlexNet side is the destination's cost from this node, the same
+value `D <call>` prints. FlexNet wins only when strictly cheaper: a tie
+stays on NET/ROM. Lower `FLEXNETCHOPCOST` to favour NET/ROM, raise it to
+favour FlexNet; `0` makes every quality-only NET/ROM route win.
+
+Applies to a plain `C <call>` only. A NET/ROM alias (`C DESTAL`) and a
+service connect (`C 12@DEST`) always use NET/ROM, since FlexNet has no
+aliases or services; an explicit port (`C 3 DEST`) is a downlink connect
+as before. A connect sent over FlexNet that fails is not retried over
+NET/ROM.
+
+### Node registry: `FLEXNETREGISTER`, `FLEXNETREGISTERHOST`, `FLEXNETREGISTERINFO`
+
+Off by default. With `FLEXNETREGISTER YES` the node appears on the
+public list of linbpq-flexnet nodes at
+<https://gw.iw2ohx.net/flexnet/> (also as `nodes.json`). It sends one
+small report 2 minutes after start-up, when the links are up, and then
+once a day at an hour offset derived from its callsign.
+
+The report is about the node only:
+
+| Field | Source |
+|---|---|
+| callsign, alias | `NODECALL`, `NODEALIAS` |
+| FlexNet and LinBPQ versions, OS | the build |
+| links | number of connected FlexNet links, AXUDP and KISS |
+| roles | `transit`, `l2transit`, `crossport` when switched on |
+| destinations | finite rows in the `D` table |
+| locator | LinBPQ's `LOCATOR`, only when it is a Maidenhead locator, cut to 6 characters; a `LAT,LON` value is never sent |
+| info | `FLEXNETREGISTERINFO` |
+
+No user callsigns, heard lists, traffic or neighbour callsigns are sent.
+It is a plain HTTP POST on port 80 to
+`http://<FLEXNETREGISTERHOST>/flexnet/register`, made in its own thread
+so a slow or dead server never delays the node. A failed report prints
+one console line (`FlexNet registry: report to … failed: …`) and is
+tried again after 6 hours; a successful one prints nothing. When the
+reply names a newer release, the console says so at most once a day
+(`linbpq-flexnet 2.15.0 is available (this node runs v2.14.0)`); the
+node never downloads anything.
+
+`FLEXNETREGISTERHOST` lets a group run its own list (the service is in
+`registry/`). `FLEXNETREGISTERINFO` is shown as written, up to 80
+characters; non-ASCII characters are sent as `?`.
+
+To leave the list, set `FLEXNETREGISTER NO`: the entry is greyed out
+after 30 days without a report and deleted after 90. The page explains
+how to be removed at once. A node with no Internet route (RF or
+HAMNET only) cannot report.
 
 ### Table sizes: `FLEXNETMAXLINKS`, `FLEXNETMAXDESTS`, `FLEXNETMAXROUTES`, `FLEXNETMAXCIRCUITS`
 
@@ -1286,6 +1379,26 @@ answered, so start there. One query every 5 s; at most 8 path queries,
 background ones included, are outstanding at a time. The listing works
 on every build, including the silent one.
 
+### `LISTEN <ports> -P <pid>` — monitor one protocol
+
+LinBPQ's `LISTEN` (`LIS`) shows the frames heard on one or more ports.
+`-P` followed by a protocol identifier in hex limits it to I and UI
+frames with that PID, as (X)Net's `monitor -p`:
+
+```
+NODEAL:NODEA} LIS 2 -P CE
+NODEAL:NODEA} Listening on port 2, PID CE only. Use CQ to send a beacon, LIS to disable
+12:15:29 NODEA>NODEB <FlexNet> 1 route:
+12:15:29 NODEA>NODEB <FlexNet> end of routes (3-)
+12:15:31 NODEB>NODEA <FlexNet> 2 routes:
+```
+
+`CE` is FlexNet; others are `CF` (NET/ROM), `CC` (IP), `CD` (ARP) and
+`F0` (plain AX.25). Supervisory and connect frames carry no PID and are
+not shown with `-P`. `LIS` alone or `LIS OFF` stops listening and clears
+the filter. The filter belongs to the session that set it; other
+monitors are unaffected.
+
 ### `V` — version
 
 Shows the LinBPQ version and the FlexNet module version.
@@ -1331,11 +1444,12 @@ Shows the LinBPQ version and the FlexNet module version.
 - Up to 16 local callsigns (they share one frame with the node's own
   record); the other table sizes are set by the
   [`FLEXNETMAX…` directives](#table-sizes-flexnetmaxlinks-flexnetmaxdests-flexnetmaxroutes-flexnetmaxcircuits).
-- `C <call>` tries LinBPQ's NET/ROM nodes table before FlexNet and
-  falls back to FlexNet only after the NET/ROM connect has failed
-  (`FLEXNETCFALLBACK`): the two paths are not compared by cost, so a
-  slow but working NET/ROM path wins. Use an explicit port and
-  digipeater (`C 3 DEST V NODEB`) to force the FlexNet path.
+- `C <call>` compares a NET/ROM route known only by its quality with a
+  FlexNet route through an estimate (hops × `FLEXNETCHOPCOST`), not a
+  measurement. Use an explicit port and digipeater (`C 3 DEST V NODEB`)
+  to force the FlexNet path, or `FLEXNETCBYCOST NO` for NET/ROM first.
+- `LISTEN -P` filters the node-prompt `LISTEN` only; the BPQTermTCP and
+  web monitors are unchanged.
 - `FLINK` changes are not written to `bpq32.cfg`: a link added or
   removed at runtime returns to its configured state at the next
   restart. The other FlexNet directives are still read once at start-up.
@@ -1349,10 +1463,13 @@ Shows the LinBPQ version and the FlexNet module version.
 | `FlexNetCode.c` | The FlexNet implementation (new file) |
 | `flexnet_l3.c`, `flexnet_l3.h` | NET/ROM L3 envelope builders/parsers used by the L3RTT layer (new files) |
 | `L2Code.c` | Modified: PID `0xCE`/`0xCF` dispatch, FlexNet SABM acceptance, L2 forwarding and local-call hooks |
-| `Cmd.c` | Modified: `D`, `FL`, `V`; FlexNet routing for `C` |
+| `Cmd.c` | Modified: `D`, `FL`, `V`; FlexNet routing for `C`, cost comparison with NET/ROM; `LISTEN -P` |
 | `bpqaxip.c` | Modified: `F` flag and per-link options on `MAP` entries; KISS neighbours share the same lookup |
 | `HTTPcode.c` | Modified: web server no longer crashes on `/Node/PortStats` or `/Node/PortBeacons` without a port number (patch 0002) |
-| `Moncode.c` | Modified: monitor decodes FlexNet (PID `0xCE`) frames and shows the PID and payload of any other undecoded PID; verbose IP decode (TTL/ID, TCP flags/seq/ack/window, UDP, ICMP, payload preview) |
+| `Moncode.c` | Modified: monitor decodes FlexNet (PID `0xCE`) frames and shows the PID and payload of any other undecoded PID; verbose IP decode (TTL/ID, TCP flags/seq/ack/window, UDP, ICMP, payload preview); frame PID for `LISTEN -P` |
+| `cMain.c` | Modified: `LISTEN -P` filter (one check in `DoListenMonitor`) |
+| `L4Code.c` | Modified: `FLEXNETCFALLBACK` hook when a NET/ROM connect fails |
+| `registry/` | The service behind the public node list (`FLEXNETREGISTER`): FastAPI app, systemd unit, Apache snippet, tests |
 | `asmstrucs.h` | Modified: FlexNet fields and declarations |
 | `makefile` | Modified: FlexNet objects, `flexdebug` target |
 | `patches/` | Stand-alone LinBPQ fixes, also for stock LinBPQ; the overlay already includes them (see `patches/README.md`) |

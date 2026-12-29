@@ -1391,6 +1391,49 @@ UCHAR * DISPLAYOTHERPID(int PID, const UCHAR * D, int Len, UCHAR * Output)
 	return MonIPPreview(D, Len, Len, Output);
 }
 
+// linbpq-flexnet v2.14: the PID of an I or UI frame for the LISTEN -P
+// filter, -1 for a supervisory or other unnumbered frame (they carry no
+// PID), a text line from a non-AX.25 driver, or a truncated frame.
+// A points at the destination address, Len counts bytes from there.
+int MonFramePIDBytes(const UCHAR * A, size_t Len)
+{
+	size_t off = 13;		// SSID byte of the source: end-of-address bit
+	int digis = 0;
+	UCHAR CTL;
+
+	if (Len < 16 || A[0] == 1)
+		return -1;
+
+	while ((A[off] & 1) == 0)
+	{
+		if (++digis > 8)
+			return -1;
+		off += 7;
+		if (off >= Len)
+			return -1;
+	}
+
+	if (off + 2 >= Len)
+		return -1;
+
+	CTL = (UCHAR)(A[off + 1] & ~PFBIT);
+
+	if ((CTL & 1) == 0 || CTL == 3)
+		return A[off + 2];
+
+	return -1;
+}
+
+int MonFramePID(MESSAGE * msg)
+{
+	size_t Hddr = (size_t)((UCHAR *)msg->DEST - (UCHAR *)msg);
+
+	if (msg->LENGTH <= Hddr)
+		return -1;
+
+	return MonFramePIDBytes(msg->DEST, msg->LENGTH - Hddr);
+}
+
 
 
 char * DISPLAYARPDATAGRAM(UCHAR * Datagram, UCHAR * Output)
