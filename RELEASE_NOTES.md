@@ -7,6 +7,7 @@ command details are in [README.md](README.md); protocol details in
 
 | Version | Date | LinBPQ base | Highlights |
 |---|---|---|---|
+| [2.14.1](#v2141--2026-12-30) | 2026-12-30 | 6.0.26.8 | A call without SSID means SSID 0 in `C` and `D`; next hops follow link-time changes |
 | [2.14.0](#v2140--2026-12-29) | 2026-12-29 | 6.0.26.8 | `C` chooses NET/ROM or FlexNet by cost; opt-in public node list; `LISTEN -P CE` |
 | [2.13.1](#v2131--2026-12-28) | 2026-12-28 | 6.0.26.8 | Upstream rebase (ARDOP Burst fix, telnet option parsing); debug trace rotates by size |
 | [2.13.0](#v2130--2026-12-24) | 2026-12-24 | 6.0.26.7 | `FLINK`: FlexNet links added and removed at runtime; table sizes set in `bpq32.cfg` |
@@ -64,6 +65,39 @@ command details are in [README.md](README.md); protocol details in
 **Upgrade:** a node that rotates the trace with logrotate should either
 drop that rule or set `FLEXNETLOGSIZE 0`: both write `.1`, `.2`. No wire
 change.
+
+## v2.14.1 — 2026-12-30
+
+**Routing fixes: a bare callsign is SSID 0, and the destination table
+follows link-time changes.**
+
+- **A call without SSID means SSID 0.** `C DEST`, `D DEST`, the cost
+  `C` compares against NET/ROM, and L2 frames forwarded for `DEST`
+  used the cheapest destination row of *any* SSID range for that call.
+  Where a station advertises several ranges — for example `DEST 0-3`,
+  `DEST 4-5` and an external `DEST 6-6` — `C DEST` was routed by the
+  `6-6` row, and with `FLEXNETCBYCOST` that row's low cost could win
+  against a working NET/ROM route, so the connect failed. Now a bare
+  call is matched as SSID 0, the same as `C DEST-0`. `D DEST` still
+  shows the cheapest row of any range when no row covers SSID 0; the
+  header names the range shown.
+- **Next hops follow link time.** A destination's next hop was chosen
+  again only when a neighbour sent a new record for it, but the cost
+  from here also includes our own link time to each neighbour, which
+  changes all the time. A route that moved away from a direct neighbour
+  while that link was slow stayed on the detour after the link had
+  recovered, while the node advertised the cheaper direct cost to the
+  detour neighbour. That neighbour could then route the destination
+  back to us, and the two nodes sent its frames between them. Every
+  30 s the node now re-chooses each reachable destination's next hop
+  from the neighbours' current offers, with the same rule as before
+  (cheapest from here, the current next hop keeps a tie). This pass
+  never removes a route; withdrawals and lost links still do. Needs
+  `FLEXNETTRANSIT YES`, like the rest of next-hop selection.
+
+Upgrade: drop-in, no configuration change. Wire: no change in format;
+route changes from link-time drift now reach `FLOG` and the forwarding
+decision within 30 s.
 
 ## v2.14.0 — 2026-12-29
 

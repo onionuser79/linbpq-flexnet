@@ -51,7 +51,7 @@
  * FlexNetVersion below has external linkage so Cmd.c can refer to it
  * without including this file.
  */
-#define FLEXNET_VERSION_STR   "v2.14.0"
+#define FLEXNET_VERSION_STR   "v2.14.1"
 #define FLEXNET_VERSION_PROTO "linbpq-1.9"
 
 const char FlexNetVersion[] = FLEXNET_VERSION_STR;
@@ -1114,12 +1114,14 @@ BOOL g_flexnet_lt3byte_enabled = FALSE;
    the AXIP port's arp table, which a port re-read rebuilds; polling is
    what lets that edit act on a link that stays up. */
 #define FLEXNET_LINK_OPTS_POLL   5   /* s */
+#define FLEXNET_REELECT_POLL    30   /* s, v2.14.1 next-hop re-election */
 
 /* Options in force per session, parallel to FlexNetSessions[]. Kept out
    of FLEXNET_SESSION because that struct is defined twice (asmstrucs.h
    and the fallback above) and must not drift. */
 static int    * g_link_opts = NULL;
 static time_t g_link_opts_polled = 0;
+static time_t g_reelect_polled   = 0;
 
 /* v2.5 — when we last ECHOED a KA to this session. Parallel to
    FlexNetSessions[] for the same reason as g_link_opts. */
@@ -2475,6 +2477,7 @@ static int  flex_expected_rtt(int peer_idx, const char * dest_call,
                               BOOL * src_is_direct_out, int * src_penalty_out);
 static void flex_dest_reelect(int idx);
 static void flex_dest_reelect_via(int si);
+static void flex_dest_reelect_all(void);
 static BOOL flex_advertise_direct_only(void);
 static int  flex_parse_l2transit_line(const char * line);
 static int  flex_session_for_call(const char * call);
@@ -5310,6 +5313,11 @@ void FlexNet_Timer(void)
     FlexNet_Init();
     flex_port_links_keep(now);
     flex_link_opts_poll(now);
+    if (now - g_reelect_polled >= FLEXNET_REELECT_POLL)
+    {
+        g_reelect_polled = now;
+        flex_dest_reelect_all();
+    }
     flex_flink_purge_poll(now);
     flex_stat_sample(now);
     flex_registry_poll(now);
@@ -6131,8 +6139,12 @@ static int flex_find_dest_for_target(const char * target)
 {
     if (!target || !target[0]) return -1;
 
+    /* v2.14.1 — a bare call IS SSID 0: ConvFromAX25 never writes "-0",
+       so "IQ2LB" is what a connect to IQ2LB-0 arrives as. Reading it as
+       "any SSID" sent C IQ2LB to the cheapest IQ2LB row, the 6-6
+       external, and gave C BY COST that row's cost (2) against NET/ROM. */
     char base[20] = {0};
-    int  ssid = -1;
+    int  ssid = 0;
     strncpy(base, target, sizeof(base) - 1);
     char * dash = strchr(base, '-');
     if (dash) { ssid = atoi(dash + 1); *dash = '\0'; }
@@ -7838,8 +7850,14 @@ void FlexNet_CmdDest(TRANSPORTENTRY * Session, char * Bufferptr,
                     FLEXNET_MAX_CALLSIGN - 1);
         }
 
-        /* The row a connect would use (B-4: cheapest, not first). */
-        int found_idx = flex_find_best_dest(query_call, query_ssid);
+        /* The row a connect would use (B-4: cheapest, not first); a bare
+           call is SSID 0 as for C. Only when no row covers SSID 0 does D
+           show the cheapest row of any range — display only, the header
+           names the range. query_ssid stays -1 for the route line. */
+        int found_idx = flex_find_best_dest(query_call,
+                                            query_ssid < 0 ? 0 : query_ssid);
+        if (found_idx < 0 && query_ssid < 0)
+            found_idx = flex_find_best_dest(query_call, -1);
 
         if (found_idx >= 0 && want_alts)
         {
@@ -9856,9 +9874,12 @@ static int flex_dest_cost_here(int rtt, int sess_idx)
  *
  * Without learned[] (FLEXNETTRANSIT NO) there is nothing to choose from
  * and the row goes to infinity, as FlexNet_CloseSession always did. */
-static void flex_dest_reelect(int idx)
+/* The session whose current offer for row idx is cheapest from here,
+   or -1; the incumbent keeps a tie (§7.2). *eff_out is the offer with
+   its link penalty. Changes nothing. */
+static int flex_dest_best_offer(int idx, int * eff_out)
 {
-    struct FLEXNET_DEST_ENTRY * d = &FlexNetDests[idx];
+    const struct FLEXNET_DEST_ENTRY * d = &FlexNetDests[idx];
     int best_si = -1, best_eff = FLEXNET_RTT_INFINITY;
     int best_here = FLEXNET_RTT_INFINITY;
 
@@ -9888,6 +9909,16 @@ static void flex_dest_reelect(int idx)
             break;
         }
     }
+
+    *eff_out = best_eff;
+    return best_si;
+}
+
+static void flex_dest_reelect(int idx)
+{
+    struct FLEXNET_DEST_ENTRY * d = &FlexNetDests[idx];
+    int best_eff = FLEXNET_RTT_INFINITY;
+    int best_si = flex_dest_best_offer(idx, &best_eff);
 
     d->last_updated = time(NULL);
     if (best_si < 0)
@@ -9928,6 +9959,35 @@ static void flex_dest_reelect_via(int si)
             flex_dest_reelect(i);
             flex_rlog_dest(d, was_up, was_via);
         }
+    }
+}
+
+/* v2.14.1 — re-choose every finite row's next hop from the current
+ * offers, on a timer. A row only moved when a peer sent something, but
+ * cost from here also moves with our link time to each neighbour, and
+ * flex_expected_rtt() advertises from those live link times. The two
+ * drifted apart on IW2OHX-4 (2026-12-30): IQ2LB 0-3 had gone via
+ * IW2OHX-14 (34) while both direct RF links were slow, stayed there
+ * for hours once they recovered (17 and 43), and -4 meanwhile offered
+ * -14 the direct cost 18 — so -14 sent IQ2LB traffic to -4 and -4
+ * sent it back. A row with no finite offer is left alone here: only a
+ * withdrawal or a session's end takes a route away. */
+static void flex_dest_reelect_all(void)
+{
+    if (!g_flexnet_transit_enabled) return;
+    for (int i = 0; i < FlexNetDestCount; i++)
+    {
+        struct FLEXNET_DEST_ENTRY * d = &FlexNetDests[i];
+        if (d->rtt >= FLEXNET_RTT_INFINITY || d->via_session_idx < 0)
+            continue;
+        int eff = FLEXNET_RTT_INFINITY;
+        int si = flex_dest_best_offer(i, &eff);
+        if (si < 0 || (si == d->via_session_idx && eff == d->rtt))
+            continue;
+        char was_via[FLEXNET_MAX_CALLSIGN];
+        snprintf(was_via, sizeof(was_via), "%s", d->via_callsign);
+        flex_dest_reelect(i);
+        flex_rlog_dest(d, TRUE, was_via);
     }
 }
 
