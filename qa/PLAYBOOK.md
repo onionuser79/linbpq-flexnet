@@ -183,6 +183,14 @@ legitimately lacks are excluded: its own call, the reference's own call
 Defined in `qa_config.json` (`outbound`, `transit`, `path_queries`).
 Chosen so that each code path the releases touched has at least one test.
 
+Matrix **2026-12-30.1** = 2026-12-24.1 after the IQ2LB cutover to LinBPQ
+(2026-12-30): IQ2LB is a `linbpq` node under test (`host: iq2lb`, silent build),
+with its own expected links (9k6 port 1 and 1k2 port 7 to -4, VPN AXUDP port 4 to -14,
+WAMPES IQ2LB-4 port 6), joins OB-NBR/DE/NL/IT/IGATE, the path queries and the
+`inter_node` observers (target `IQ2LB`; next hop to -13/IR2UFV = -4 or -14). The
+`xnet_views` entry "IQ2LB observes -4" became "-14 observes IQ2LB". TR-4-RF is
+ungated until re-validated from LinBPQ. Not comparable with 2026-12-24.1 for IQ2LB rows.
+
 Matrix **2026-12-24.1** = 2026-12-23.1 with path query IR0AAB-2 (gone from the
 network) replaced by IK6IHL-6, and RC-06/RC-07 no longer scoring events the
 reference observer shows too (upstream withdrawals and climbs; the v2.13.0 soak
@@ -199,14 +207,14 @@ transit node now: -13's only FlexNet peer is -14, IR2UFV's links are `F>`
 | OB-DE / NL / IT | all LinBPQ | DK0WUE / PE1FAM / IK1NHL-4 | multi-hop FlexNet, three directions (IR3UGM left the mesh) |
 | OB-IGATE | all LinBPQ | IGATE | the interconnect gateway |
 | OB-LONG · | IR2UFV | W2KPQ-8 | long path near the digipeater limit (DB0FFL left the mesh) |
-| OB-RF | -4 | IQ2LB | (X)Net neighbour on RF KISS |
+| OB-RF | -4 | IQ2LB | IQ2LB (LinBPQ since 2026-12-30) neighbour on RF KISS |
 | OB-EXT | -4, -13 | IQ2LB-6 | `FLEXNETEXTERNAL` station (DXSpider via WAMPES) |
 | OB-KNOWN · | -13 | IR1UAW-10 | known issue I-1 (NET/ROM-first `C`) |
 | TR-LOCALSSID-14 | -14 | IR2UFV-8 | own-range SSID delivered locally |
 | TR-LOCALSSID-1 | -1 | IR2UFV-8 | same, from a (X)Net leaf two hops away |
 | TR-RANGE-14 | -14 | IW2OHX-6 | covered external inside -4's range `4-12` |
 | TR-EXT-1 | -1 | IQ2LB-6 | external reached from the mesh through -14 and -4 |
-| TR-4-RF | IQ2LB | F3KT via -4 | RF → AXUDP multi-hop L2 transit (`extended`) |
+| TR-4-RF · | IQ2LB | F3KT via -4 | RF → AXUDP multi-hop L2 transit (`extended`); ungated until re-validated from LinBPQ |
 | TR-4-XPORT | -14 | IQ2LB via -4 | AXUDP → RF cross-port to an adjacent neighbour (`xport`) |
 
 Never add a test that connects to the SHELL service (IW2OHX-11): its
