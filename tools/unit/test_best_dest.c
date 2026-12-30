@@ -75,6 +75,24 @@ static void test_ssid_and_infinity(void)
     ok(flex_find_dest_for_target("") == -1, "empty target");
 }
 
+/* v2.14.1 — a bare call is SSID 0 (ConvFromAX25 never writes "-0").
+   IW2OHX-13 2026-12-30: IQ2LB 6-6 at 2 (an external) beside 0-3 at 33;
+   C IQ2LB went to 6-6 and C BY COST saw cost 2 against NET/ROM. */
+static void test_bare_call_is_ssid0(void)
+{
+    reset();
+    row("IQ2LB", 6, 6, 2, 1);
+    row("IQ2LB", 4, 5, 52, 1);
+    int base = row("IQ2LB", 0, 3, 33, 1);
+    ok(flex_find_dest_for_target("IQ2LB") == base, "IQ2LB: 0-3, not 6-6");
+    ok(flex_find_dest_for_target("IQ2LB-0") == base, "IQ2LB-0: 0-3");
+    ok(flex_find_dest_for_target("IQ2LB-6") == 0, "IQ2LB-6: the 6-6 row");
+    reset();
+    row("NODEX", 2, 2, 5, 1);
+    ok(flex_find_dest_for_target("NODEX") == -1, "no row covers SSID 0");
+    ok(flex_find_best_dest("NODEX", -1) == 0, "ssid -1 still = any (D fallback)");
+}
+
 static void test_cost_from_here(void)
 {
     reset();
@@ -96,6 +114,7 @@ int main(void)
 {
     test_cheapest_overlapping_row();
     test_ssid_and_infinity();
+    test_bare_call_is_ssid0();
     test_cost_from_here();
     test_tie_keeps_table_order();
     printf("test_best_dest: %d checks, %d failures\n", checks, failures);

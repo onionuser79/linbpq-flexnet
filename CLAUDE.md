@@ -583,6 +583,15 @@ Three compile-time switches, and the way to set them is not obvious:
   Server: `registry/` on gw :8780, Apache port-80 exemption for
   `/flexnet/register` (markers `BEGIN flexnet-registry`). `LISTEN -P`:
   `TRANSPORTENTRY.LISTENPID` (appended at the end of the struct).
+- **v2.14.1 (2026-12-30)**: a bare call is **SSID 0**, never "any SSID" —
+  ConvFromAX25 never writes `-0`, so `C IQ2LB` arrives as `IQ2LB`. Read as
+  any, it took the IQ2LB 6-6 external (cost 2) and CBYCOST beat NET/ROM with
+  it. `flex_find_best_dest(…, -1)` survives only as D's display fallback.
+  `flex_dest_reelect_all` (30 s, transit only, never withdraws) keeps D rows
+  in step with link-time drift: rows used to move only on peer records while
+  `flex_expected_rtt` advertises at live link times, and the gap made a
+  -14/-4 L2 loop for IQ2LB 0-3 (-4 forwarded via -14 and offered -14 the
+  direct 18). Check both sides with `D <call>-0 *` on each node.
 - `ConvFromAX25()` writes **more than 10 chars**. Normalised-callsign buffers
   are `char buf[20]`, never `char buf[FLEXNET_MAX_CALLSIGN]` — a real overflow
   was fixed from getting this wrong.

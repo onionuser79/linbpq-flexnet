@@ -9,7 +9,10 @@
  *   - orphans left by older builds are healed by the same walk;
  *   - choice is by cost FROM HERE (reported + our link time, '+' penalty
  *     included) and the incumbent wins a tie (§7.2);
- *   - without learned[] (FLEXNETTRANSIT NO) the row goes to infinity.
+ *   - without learned[] (FLEXNETTRANSIT NO) the row goes to infinity;
+ *   - v2.14.1: the periodic pass follows link-time drift back to the
+ *     cheaper neighbour, never takes a route away, and leaves rows alone
+ *     with transit off (the IW2OHX-4 IQ2LB 0-3 loop, 2026-12-30).
  *
  * Extracted verbatim from FlexNetCode.c by tools/unit/extract.sh.
  */
@@ -225,6 +228,60 @@ static void test_transit_off(void)
        "transit off: nothing to choose from, infinity");
 }
 
+/* v2.14.1 — IW2OHX-4, IQ2LB 0-3: direct RF neighbour (offer 1) beside
+   IW2OHX-14 (offer 34). The row moved to -14 while the RF link was slow
+   and must come back once it is fast again, without any new record. */
+static void test_periodic_follows_link_time(void)
+{
+    two_neighbours(1, 34);
+    FlexNetSessions[1].our_link_time = 60;      /* RF slow: 61 vs 36 */
+    FlexNetSessions[2].our_link_time = 1;
+    int i = dest("DEST", 34, 2);
+    flex_dest_reelect_all();
+    ok(FlexNetDests[i].via_session_idx == 2, "periodic: -14 kept while RF slow");
+    FlexNetSessions[1].our_link_time = 17;      /* RF recovered: 18 vs 35 */
+    flex_dest_reelect_all();
+    ok(FlexNetDests[i].via_session_idx == 1 && FlexNetDests[i].rtt == 1,
+       "periodic: back to the direct neighbour");
+    ok(FlexNetDests[i].port == 2, "periodic: port follows");
+}
+
+static void test_periodic_never_withdraws(void)
+{
+    two_neighbours(10, 30);
+    int i = dest("DEST", 10, 1);
+    FlexNetLearned[1].count = 0;                /* learned[] lost the key */
+    FlexNetLearned[2].count = 0;
+    flex_dest_reelect_all();
+    ok(FlexNetDests[i].via_session_idx == 1 && FlexNetDests[i].rtt == 10,
+       "periodic: no finite offer -> row left as it is");
+    int j = dest("GONE", FLEXNET_RTT_INFINITY, -1);
+    learn(2, "GONE", 5);
+    flex_dest_reelect_all();
+    ok(FlexNetDests[j].rtt == FLEXNET_RTT_INFINITY,
+       "periodic: infinite rows are not revived here");
+}
+
+static void test_periodic_transit_off(void)
+{
+    two_neighbours(10, 1);
+    g_flexnet_transit_enabled = FALSE;
+    int i = dest("DEST", 10, 1);
+    flex_dest_reelect_all();
+    ok(FlexNetDests[i].via_session_idx == 1 && FlexNetDests[i].rtt == 10,
+       "periodic, transit off: untouched");
+}
+
+static void test_periodic_keeps_last_updated(void)
+{
+    two_neighbours(10, 30);
+    int i = dest("DEST", 10, 1);
+    FlexNetDests[i].last_updated = 12345;
+    flex_dest_reelect_all();
+    ok(FlexNetDests[i].last_updated == 12345,
+       "periodic: unchanged row keeps its age");
+}
+
 int main(void)
 {
     test_withdrawal_fails_over();
@@ -236,6 +293,10 @@ int main(void)
     test_tie_keeps_incumbent();
     test_rtt0_and_other_rows_ignored();
     test_transit_off();
+    test_periodic_follows_link_time();
+    test_periodic_never_withdraws();
+    test_periodic_transit_off();
+    test_periodic_keeps_last_updated();
     printf("test_reelect: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }
