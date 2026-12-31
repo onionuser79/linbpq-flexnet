@@ -9,7 +9,7 @@ U=tools/unit
     echo 'static struct FLEXNET_DEST_ENTRY FlexNetDests[16];'
     echo 'static int FlexNetDestCount = 0;'
     bash $U/extract.sh FlexNetCode.c \
-        flex_dest_cost_here flex_find_best_dest flex_find_dest_for_target
+        flex_fl_qt_avg flex_sess_link_qt flex_offer_cost flex_find_best_dest flex_find_dest_for_target
 } > $U/extracted_best_dest.inc
 
 out="${TMPDIR:-/tmp}/test_best_dest"

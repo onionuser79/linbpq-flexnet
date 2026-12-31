@@ -546,8 +546,17 @@ destinations, and reset any per-transaction state held for that peer
 (X)Net manual's statement that 2000 "run-time points" add about 200 s
 confirms the unit.
 
-7.1.2. The cost a node advertises for a learned destination is the cost
-it learned plus its own cost to the neighbour that taught it.
+7.1.2. The cost a node advertises to a neighbour is its own cost for
+the destination (§7.2) plus its own round-trip time on the link to
+**that** neighbour — the neighbour it is sending to, not the one it
+learned the route from. Captures of (X)Net show exactly this: its own
+`T` plus 0 on links where its own measured round-trip time is 0, and
+plus 2 where it is 2, for the same destinations in the same second. The
+receiver therefore finds the link that joins the two nodes already in
+the offer. A node that instead adds its time on the link the route came
+in on counts that link twice (the sender before it already added it)
+and the link to the receiver never; between two such nodes the joining
+link is in nobody's cost.
 
 7.1.3. **Wire ceiling.** PC/Flexnet carries link cost in a 12-bit field.
 A node MUST clamp any **finite** cost it sends to **4095**. A larger
@@ -560,11 +569,15 @@ frame ending with `'-'`, withdraws the destination.
 ### 7.2 Route selection
 
 A node keeps, per destination, the cost learned from each neighbour and
-uses the cheapest **as seen from itself**: the learned cost plus its own
-cost to that neighbour — the same sum it advertises (§7.1.2). Comparing
-learned costs alone makes a destination behind a slow link (RF) look
-as cheap as one behind a fast link (AXUDP). On a tie it SHOULD keep the incumbent; (X)Net has
-been observed to do so, and flapping between equal paths causes needless
+uses the cheapest **as received**: the sender has already added the
+link between them (§7.1.2), so a destination behind a slow link (RF)
+already arrives dearer than one behind a fast link (AXUDP). A link
+option that penalises a neighbour (for example a backup link) is added
+on receipt; (X)Net lists a `1` received over such a link as `2001`.
+A neighbour's own destination is the exception: (X)Net does not
+advertise its own callsign, so its cost is the link's own figure (its
+`Q/T`). On a tie a node SHOULD keep the incumbent; (X)Net has been
+observed to do so, and flapping between equal paths causes needless
 advertisements.
 
 ### 7.3 Split horizon
@@ -1197,7 +1210,8 @@ filtering on the UDP port is advisable.
 12. Clamp finite costs to 4095; infinity is 60000 (§7.1.3).
 13. Split horizon, withdrawal on neighbour loss, hold-down, loop
     detection (§7.3–§7.5).
-14. Choose next hops by learned cost plus your own link cost (§7.2).
+14. Choose next hops by the cost as received; add your own link time when
+    advertising, on the link to the neighbour you send to (§7.1.2, §7.2).
     Advertise only what you can carry — not across ports if your
     forwarding cannot change port (§7.7) — and only callsigns you answer
     (§7.6).

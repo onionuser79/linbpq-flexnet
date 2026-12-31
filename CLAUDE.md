@@ -592,6 +592,25 @@ Three compile-time switches, and the way to set them is not obvious:
   `flex_expected_rtt` advertises at live link times, and the gap made a
   -14/-4 L2 loop for IQ2LB 0-3 (-4 forwarded via -14 and offered -14 the
   direct 18). Check both sides with `D <call>-0 *` on each node.
+- **v2.15.0 (2026-12-31, folds the unreleased v2.14.2) `D` T=**: a neighbour's offer already includes its
+  link time to us ((X)Net adds the Q/T of the link it advertises on; we add
+  ours in `flex_expected_rtt`), so D shows `e->rtt` as received. Only a
+  neighbour's own row (entered at cost 1) shows the link Q/T
+  (`flex_dest_shown_cost`, same `flex_fl_qt_avg` as FL). A first attempt
+  added own link time to every row and double-counted: right after a relink
+  (X)Net's Q/T is (1+600)/2 = 301, so its offers are inflated for minutes.
+  Same release: D's `route:` uses a cached chain only if `path_hops[0]` is
+  the current `via_callsign` — -4 showed `-14 T=1` routed via IQ2LB, a chain
+  probed while the -14 link was still down after a restart. (The peer-answer
+  path already treats a direct neighbour as one hop.)
+- **v2.15.0 (2026-12-31) cost convention**: (X)Net SENDS T + its own rtt on
+  the OUTGOING link and takes offers as received (captured, research/
+  cost_convention_2026-12-31/). We used to add our rtt on the INCOMING link
+  (send and elect), so a linbpq<->linbpq link was in nobody's cost. Now one
+  function, `flex_offer_cost` (offer as received; neighbour's own row = link
+  Q/T), drives election, D and CBYCOST; `flex_expected_rtt` adds
+  `our_link_time` of `peer_idx` after the source loop. `flex_dest_cost_here`
+  is gone. Trap: (X)Net `D <dest> *` negatives are NOT the wire value.
 - `ConvFromAX25()` writes **more than 10 chars**. Normalised-callsign buffers
   are `char buf[20]`, never `char buf[FLEXNET_MAX_CALLSIGN]` — a real overflow
   was fixed from getting this wrong.
@@ -600,7 +619,7 @@ Three compile-time switches, and the way to set them is not obvious:
 
 Two constants at the top of `FlexNetCode.c`:
 
-- `FLEXNET_VERSION_STR` (currently `"v2.14.0"`) — user-facing, shown by `V`.
+- `FLEXNET_VERSION_STR` (currently `"v2.15.0"`) — user-facing, shown by `V`.
   Bump every release, **including version-string-only releases**: the string
   tracks the upstream baseline even when nothing functional changed.
 - `FLEXNET_VERSION_PROTO` (currently `"linbpq-1.9"`) — wire-visible identity in

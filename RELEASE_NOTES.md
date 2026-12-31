@@ -7,6 +7,7 @@ command details are in [README.md](README.md); protocol details in
 
 | Version | Date | LinBPQ base | Highlights |
 |---|---|---|---|
+| [2.15.0](#v2150--2026-12-31) | 2026-12-31 | 6.0.26.8 | Route costs priced as (X)Net prices them; `D` shows a neighbour's link `Q/T` and no stale route line |
 | [2.14.1](#v2141--2026-12-30) | 2026-12-30 | 6.0.26.8 | A call without SSID means SSID 0 in `C` and `D`; next hops follow link-time changes |
 | [2.14.0](#v2140--2026-12-29) | 2026-12-29 | 6.0.26.8 | `C` chooses NET/ROM or FlexNet by cost; opt-in public node list; `LISTEN -P CE` |
 | [2.13.1](#v2131--2026-12-28) | 2026-12-28 | 6.0.26.8 | Upstream rebase (ARDOP Burst fix, telnet option parsing); debug trace rotates by size |
@@ -65,6 +66,53 @@ command details are in [README.md](README.md); protocol details in
 **Upgrade:** a node that rotates the trace with logrotate should either
 drop that rule or set `FLEXNETLOGSIZE 0`: both write `.1`, `.2`. No wire
 change.
+
+## v2.15.0 — 2026-12-31
+
+**Route costs follow (X)Net: the link to the neighbour told is added
+when advertising, and offers are compared as received.**
+
+- **What was wrong.** The node advertised a route at the cost it
+  learned plus its own link time to the neighbour it learned it from,
+  and chose between neighbours the same way. Captures show that (X)Net
+  advertises its own cost plus its link time to the neighbour it is
+  sending to, and takes received costs as they are. Mixed with (X)Net
+  the totals roughly balanced; between two linbpq-flexnet nodes the
+  link joining them was counted by neither, so a destination behind a
+  slow link between two such nodes looked as cheap as one behind a
+  fast link — for example a node two hops away over a link with `Q/T`
+  22 showed `T=2`.
+- **Now.** A route is advertised at this node's cost for it plus this
+  node's own round-trip time on the link to the neighbour being told
+  (nothing is added until that link has been measured). Next hops are
+  chosen by the offers as received (with the `+` penalty of the link
+  they arrived on). A neighbour's own destination costs the link's
+  `Q/T`, as `FL` shows it. `C` with `FLEXNETCBYCOST`, `D` and the
+  next-hop choice all use this one value.
+
+Also in this release (display):
+
+- A neighbour's own destination row is entered at cost 1 when the
+  link comes up, and `D <call>`, the `D <call> *` header and the `D`
+  listing printed that 1 whatever the link was like, while `FL` showed
+  a `Q/T` of 9 for the same link. They now show the link's `Q/T`, as
+  (X)Net does, so `D` agrees with `FL` and with what neighbours further
+  away receive. Rows learned from a neighbour are unchanged: their
+  offer already includes the neighbour's link time to this node.
+  `D /COST` sorts by the value shown.
+- The `route:` line of `D <call>` could show a hop chain cached before
+  the route moved to another neighbour — for example a neighbour shown
+  at its direct link cost but routed through a third station, because
+  the chain was learned while the direct link was still down. A cached
+  chain is now shown only when it starts at the current next hop;
+  otherwise the route line is built from the D table, as for a
+  destination with no cached chain.
+
+Upgrade: drop-in, no configuration change. **Wire: the costs this node
+advertises change** (the format does not). Upgrade every linbpq-flexnet
+node in a mesh together: a node on an older version still adds the
+link a route came in on, so routes between an old and a new node are
+priced by different rules until both run v2.15.0.
 
 ## v2.14.1 — 2026-12-30
 

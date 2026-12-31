@@ -17,8 +17,9 @@ U=tools/unit
     echo 'static BOOL g_flexnet_transit_enabled = TRUE;'
     echo 'static void flex_rlog_dest(const struct FLEXNET_DEST_ENTRY * d, BOOL u, const char * v) { (void)d; (void)u; (void)v; }'
     bash $U/extract.sh FlexNetCode.c \
-        flex_link_opts_cost flex_sess_link_opts flex_dest_cost_here \
-        flex_sess_peer_call flex_dest_best_offer flex_dest_reelect \
+        flex_link_opts_cost flex_sess_link_opts flex_fl_qt_avg flex_sess_link_qt \
+        flex_sess_peer_call flex_dest_is_session_peer flex_offer_cost \
+        flex_dest_best_offer flex_dest_reelect \
         flex_dest_reelect_via flex_dest_reelect_all
 } > $U/extracted_reelect.inc
 

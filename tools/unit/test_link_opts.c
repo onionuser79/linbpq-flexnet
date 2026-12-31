@@ -44,6 +44,9 @@ struct FLEXNET_SESSION
     LINKTABLE * LINK;
     BOOL active;
     int  our_link_time;
+    int  lt_sample_count;
+    int  peer_link_time;
+    int  peer_lt_count;
     int  port;
 };
 static struct FLEXNET_SESSION FlexNetSessions[FLEXNET_MAX_SESSIONS];
@@ -89,6 +92,9 @@ static void add_session(int si, const char * call, int ssid)
     FlexNetSessions[si].LINK = &links[si];
     FlexNetSessions[si].active = TRUE;
     FlexNetSessions[si].our_link_time = 2;
+    FlexNetSessions[si].lt_sample_count = 1;
+    FlexNetSessions[si].peer_link_time = 2;
+    FlexNetSessions[si].peer_lt_count = 1;
 }
 
 static void learn(int si, const char * call, int lo, int hi, int rtt,
@@ -107,7 +113,10 @@ static void learn(int si, const char * call, int lo, int hi, int rtt,
 /* Session 0 = NODEA-2, the peer we advertise TO.
    Session 1 = NODEB, direct, with DEST behind it at 10.
    Session 2 = NODEC-1, direct, with DEST behind it at 30.
-   Every link time is 2, so DEST costs 12 via NODEB and 32 via NODEC. */
+   Every link time is 2 both ways (Q/T 2). v2.15: an offer is passed on
+   as received plus our rtt on the link to the peer we tell (2), so DEST
+   goes out at 12 via NODEB and 32 via NODEC, and a neighbour's own row
+   at its Q/T + 2 = 4. */
 static void reset(void)
 {
     memset(FlexNetSessions, 0, sizeof(FlexNetSessions));
@@ -222,8 +231,8 @@ static void test_expected_default(void)
     reset();
     ok(exp_rtt(0, "DEST", 0, 0, &src, &pen) == 12 && src == 1 && pen == 0,
        "default: DEST via NODEB at 12");
-    ok(exp_rtt(0, "NODEB", 0, 0, &src, &pen) == 3 && src == 1,
-       "default: NODEB itself at 3");
+    ok(exp_rtt(0, "NODEB", 0, 0, &src, &pen) == 4 && src == 1,
+       "default: NODEB itself at its Q/T 2 + 2");
     ok(exp_rtt(1, "DEST", 0, 0, &src, &pen) == 32 && src == 2,
        "split horizon: NODEB is never its own source");
 }
@@ -245,8 +254,8 @@ static void test_expected_cross_port(void)
     FlexNetSessions[2].port = 5;
     ok(exp_rtt(1, "DEST", 0, 0, &src, &pen) == 32 && src == 2,
        "same port again: offered");
-    ok(exp_rtt(-1, "DEST", 0, 0, &src, &pen) == 12 && src == 1,
-       "no target peer (climb guard view): every port counts");
+    ok(exp_rtt(-1, "DEST", 0, 0, &src, &pen) == 10 && src == 1,
+       "no target peer (climb guard view): every port counts, no out-link");
 }
 
 /* v2.6 — with FLEXNETCROSSPORT the other port's sessions are sources
@@ -302,7 +311,7 @@ static void test_expected_no_behind(void)
     g_link_opts[1] = opts_of("!");
     ok(exp_rtt(0, "DEST", 0, 0, &src, &pen) == 32 && src == 2,
        "'!' on NODEB: DEST falls back to NODEC's 32, not withdrawn");
-    ok(exp_rtt(0, "NODEB", 0, 0, &src, &pen) == 3 && src == 1,
+    ok(exp_rtt(0, "NODEB", 0, 0, &src, &pen) == 4 && src == 1,
        "'!' on NODEB: NODEB itself still offered");
 
     FlexNetSessions[2].active = FALSE;
@@ -337,7 +346,7 @@ static void test_expected_private(void)
        "'>' on NODEB: NODEB withdrawn");
     ok(exp_rtt(0, "DEST", 0, 0, &src, &pen) == 32 && src == 2,
        "'>' on NODEB: DEST only via NODEC");
-    ok(exp_rtt(0, "NODEC", 1, 1, &src, &pen) == 3 && src == 2,
+    ok(exp_rtt(0, "NODEC", 1, 1, &src, &pen) == 4 && src == 2,
        "'>' on NODEB leaves NODEC's link alone");
 }
 
@@ -349,7 +358,7 @@ static void test_expected_penalty(void)
     ok(exp_rtt(0, "DEST", 0, 0, &src, &pen) == 32 && src == 2 && pen == 0,
        "'+' on NODEB: the unpenalised NODEC path now wins");
     ok(exp_rtt(0, "NODEB", 0, 0, &src, &pen) ==
-           3 + FLEXNET_LINK_PENALTY && pen == FLEXNET_LINK_PENALTY,
+           4 + FLEXNET_LINK_PENALTY && pen == FLEXNET_LINK_PENALTY,
        "'+' on NODEB: the neighbour itself is degraded too");
 
     FlexNetSessions[2].active = FALSE;
@@ -370,8 +379,30 @@ static void test_expected_own_only_as_source(void)
     g_link_opts[1] = opts_of("=");
     ok(exp_rtt(0, "DEST", 0, 0, &src, &pen) == 32 && src == 2,
        "'=' on NODEB as a source behaves as '!'");
-    ok(exp_rtt(0, "NODEB", 0, 0, &src, &pen) == 3,
+    ok(exp_rtt(0, "NODEB", 0, 0, &src, &pen) == 4,
        "'=' on NODEB: NODEB itself still offered");
+}
+
+/* v2.15 — the link added is the one to the neighbour we TELL, as (X)Net
+   does (captured 2026-12-31: its T + 0 on links where its own rtt is 0,
+   T + 2 where it is 2); never the link the route came in on, whose time
+   the sender already put into its offer. */
+static void test_expected_outgoing_link(void)
+{
+    int src = -9, pen = -9;
+    reset();
+    FlexNetSessions[1].our_link_time = 50;     /* slow link to NODEB ... */
+    FlexNetSessions[1].peer_link_time = 50;
+    FlexNetSessions[0].our_link_time = 3;      /* ... fast one to NODEA */
+    ok(exp_rtt(0, "DEST", 0, 0, &src, &pen) == 13 && src == 1,
+       "DEST via NODEB: 10 as received + 3 to NODEA (not + 50)");
+    ok(exp_rtt(0, "NODEB", 0, 0, &src, &pen) == 53 && src == 1,
+       "NODEB itself to NODEA: own row at its Q/T 50 + 3");
+    ok(exp_rtt(2, "NODEB", 0, 0, &src, &pen) == 52 && src == 1,
+       "NODEB to NODEC: own row Q/T 50 + 2");
+    FlexNetSessions[0].lt_sample_count = 0;
+    ok(exp_rtt(0, "DEST", 0, 0, &src, &pen) == 10,
+       "link to NODEA not measured yet: nothing added");
 }
 
 static void test_session_peer(void)
@@ -442,6 +473,7 @@ int main(void)
     test_expected_private();
     test_expected_penalty();
     test_expected_own_only_as_source();
+    test_expected_outgoing_link();
     test_session_peer();
     test_climb_failover_to_penalised();
     printf("%d checks, %d failures\n", checks, failures);

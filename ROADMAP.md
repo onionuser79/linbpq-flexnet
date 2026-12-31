@@ -1,6 +1,6 @@
 # Roadmap
 
-**Current release: v2.14.0** (LinBPQ 6.0.26.8). What has shipped is in
+**Current release: v2.15.0** (LinBPQ 6.0.26.8). What has shipped is in
 [RELEASE_NOTES.md](RELEASE_NOTES.md).
 
 The node is a correct FlexNet participant and, when configured to, a
@@ -8,10 +8,11 @@ router for everything it can carry, with per-link routing policy.
 
 ## Next
 
-Follow-ups of the v2.14 node registry; nothing else scheduled.
+Follow-ups of the v2.14 node registry, and the v2.15 cost change.
 
 | Item | Why | Done when |
 |---|---|---|
+| **v2.15 cost soak** | v2.15 changed the costs the node advertises to match (X)Net. Released after a short live check on four nodes; a longer run should confirm no route flaps and that costs between two linbpq-flexnet nodes settle at the link times `FL` shows | A 24 h run with no link resets attributable to the change and `D` costs that agree with `FL` on both ends of each link |
 | **Later first registry report** | The first report goes out 2 minutes after start-up, before slower neighbours have relinked (one (X)Net neighbour took about 3 minutes), so a freshly started node is listed with few links and destinations until its next daily report. Sending the first one after about 10 minutes would list it as it really runs | A restarted node's first report shows the same link and destination counts as `FL +` |
 | **Registry phase 2 check** | The plan's done criterion for the node directive: the maintainer's nodes report daily for a week | A week of daily reports with no console errors and no `FL` link resets (from 2026-12-29) |
 | **Registry phase 0 and phase 3 remainder** | Phase 0: a FlexNet tag in the version LinBPQ already sends to the UK packet map, so nodes that never opt in are still counted. Phase 3: invite the users known from GitHub issues | The map maintainer agrees to the tag; the invitations are sent |

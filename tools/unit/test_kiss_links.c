@@ -60,9 +60,20 @@ typedef struct _LINKTABLE LINKTABLE;
 struct FLEXNET_SESSION
 {
     BOOL active;
-    int  our_link_time;
+    int  our_link_time, lt_sample_count, peer_link_time, peer_lt_count;
 };
 static struct FLEXNET_SESSION FlexNetSessions[FLEXNET_MAX_SESSIONS];
+
+/* flex_offer_cost: "NBR" is the own row of session 1's neighbour; a
+   '+' link (opts 1) adds 2000. */
+static BOOL flex_dest_is_session_peer(int si, const char * call, int lo, int hi)
+{
+    (void)lo; (void)hi;
+    return si == 1 && strcmp(call, "NBR") == 0;
+}
+static int g_unit_opts[FLEXNET_MAX_SESSIONS];
+static int flex_sess_link_opts(int si) { return g_unit_opts[si]; }
+static int flex_link_opts_cost(int opts, int rtt) { return opts ? rtt + 2000 : rtt; }
 
 static char MYCALL[7];
 
@@ -416,23 +427,31 @@ static void test_keeper(void)
     slot_free = TRUE;
 }
 
-static void test_cost_here(void)
+/* v2.15 — an offer is valued as received; only a neighbour's own row
+   is priced at the link's Q/T (with the link's '+'). */
+static void test_offer_cost(void)
 {
-    printf("next-hop cost\n");
+    printf("offer cost\n");
     memset(FlexNetSessions, 0, sizeof(FlexNetSessions));
+    memset(g_unit_opts, 0, sizeof(g_unit_opts));
     FlexNetSessions[0].active = TRUE; FlexNetSessions[0].our_link_time = 1;
     FlexNetSessions[1].active = TRUE; FlexNetSessions[1].our_link_time = 40;
-    ok(flex_dest_cost_here(10, 0) == 11, "adds our link time");
-    ok(flex_dest_cost_here(5, 1) == 45, "slow link costs more");
-    ok(flex_dest_cost_here(5, 1) > flex_dest_cost_here(10, 0),
-       "a cheaper report over a slow link loses");
-    ok(flex_dest_cost_here(FLEXNET_RTT_INFINITY, 0) == FLEXNET_RTT_INFINITY,
-       "infinity stays infinity");
-    ok(flex_dest_cost_here(FLEXNET_RTT_INFINITY - 1, 1) ==
-       FLEXNET_RTT_INFINITY - 1, "a finite route never becomes infinity");
-    ok(flex_dest_cost_here(10, 2) == 10, "inactive session adds nothing");
-    ok(flex_dest_cost_here(10, -1) == 10 &&
-       flex_dest_cost_here(10, FLEXNET_MAX_SESSIONS) == 10, "bad index");
+    ok(flex_offer_cost(10, 0, "DEST", 0, 15) == 10, "learned row: as received");
+    ok(flex_offer_cost(5, 1, "DEST", 0, 15) == 5,
+       "learned row over a slow link: the sender priced the link");
+    ok(flex_offer_cost(1, 1, "NBR", 0, 15) == 1,
+       "own row, link not measured yet: entered cost");
+    FlexNetSessions[1].lt_sample_count = 1;
+    ok(flex_offer_cost(1, 1, "NBR", 0, 15) == 40, "own row: our rtt alone");
+    FlexNetSessions[1].peer_link_time = 9;
+    FlexNetSessions[1].peer_lt_count = 1;
+    ok(flex_offer_cost(1, 1, "NBR", 0, 15) == 25, "own row: Q/T (40+9)/2 up");
+    g_unit_opts[1] = 1;
+    ok(flex_offer_cost(2001, 1, "NBR", 0, 15) == 2025, "own row on '+': Q/T + 2000");
+    ok(flex_offer_cost(FLEXNET_RTT_INFINITY, 1, "NBR", 0, 15) ==
+       FLEXNET_RTT_INFINITY, "infinity stays infinity");
+    FlexNetSessions[1].active = FALSE;
+    ok(flex_offer_cost(1, 1, "NBR", 0, 15) == 1, "inactive session: entered cost");
 }
 
 static void test_ka_echo(void)
@@ -521,7 +540,7 @@ int main(void)
     test_resolve_and_find();
     test_axudp_links();
     test_keeper();
-    test_cost_here();
+    test_offer_cost();
     test_ka_echo();
     printf("%d/%d checks passed\n", checks - failures, checks);
     return failures ? 1 : 0;

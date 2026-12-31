@@ -1,4 +1,4 @@
-# linbpq-flexnet v2.14.1
+# linbpq-flexnet v2.15.0
 
 FlexNet routing for **LinBPQ**. A LinBPQ node gains a native FlexNet
 (CE/CF) protocol stack alongside its NET/ROM stack, so it can peer with
@@ -201,7 +201,7 @@ On the node console:
 
 ```
 V
-Version 6.0.26.8 (64 bit) and FlexNet v2.14.1
+Version 6.0.26.8 (64 bit) and FlexNet v2.15.0
 ```
 
 The `and FlexNet vX.Y.Z` suffix confirms the module is present. Then
@@ -904,8 +904,14 @@ Modifiers combine. Output is three columns, (X)Net style:
 NODEB  2-2      3!      NODEC  0-0     17!      DEST   0-0     42
 ```
 
+The number is the cost as the neighbour offered it, which already
+includes that neighbour's link time to this node. For a neighbour's own
+entry it is the link's `Q/T`, the value `FL` shows for that link, as
+(X)Net does.
+
 `!` marks a destination whose full path is cached (from a path reply);
-the detail view then shows the hop chain. The full listing ends with the
+the detail view then shows the hop chain, as long as it starts at the
+current next hop (otherwise the route line is built from the D table). The full listing ends with the
 node's own local callsigns, if any: `FLEXNETLOCAL` / `FLEXNETEXTERNAL`
 calls, and every `APPLICATION` call on the node's base call that the
 `FLEXNETSSIDRANGE` record carries, shown as `BBSX-8(BBS,range)`.
