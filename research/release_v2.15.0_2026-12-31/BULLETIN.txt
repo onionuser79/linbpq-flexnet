@@ -1,0 +1,56 @@
+linbpq-flexnet v2.15.0 released - route costs as (X)Net
+=======================================================
+
+linbpq-flexnet adds FlexNet routing to LinBPQ (6.0.26.8), so a BPQ node
+can run in a FlexNet / (X)Net mesh next to NET/ROM. Linux and Windows
+(LinBPQ.exe) builds. Live on IW2OHX-4, IW2OHX-13, IR2UFV and IQ2LB.
+
+What is new
+-----------
+
+1. Route costs are priced the way (X)Net prices them.
+
+   Captures of (X)Net show that a node advertises a destination at
+   its own cost plus its own round-trip time on the link to the
+   neighbour it is telling, and that the receiver takes the cost as
+   it arrives. linbpq-flexnet used to add its time on the link the
+   route came IN on instead. Next to (X)Net the totals roughly
+   balanced, but between two linbpq-flexnet nodes the link joining
+   them was counted by neither: a node two hops away over a slow RF
+   link (Q/T 22) showed T=2.
+
+   Now:
+   - advertised cost = own cost + own rtt on the link to that
+     neighbour (nothing added until the link is measured)
+   - next hops are chosen on the costs as received ('+' links still
+     add their penalty)
+   - a direct neighbour costs its link Q/T, as FL shows it
+   - C (cheaper of NET/ROM and FlexNet), D and the next-hop choice
+     all use this one value
+
+2. D shows a direct neighbour's T as its link Q/T. It printed 1
+   whatever the link was like, while FL showed e.g. 9.
+
+3. The "route:" line of D <call> no longer shows a hop chain that was
+   cached before the route moved to another neighbour (seen after a
+   restart, while a direct link was still coming up).
+
+Upgrade
+-------
+
+Drop-in, no configuration change. The record format on the wire does
+not change, but the COSTS a node advertises do. Please upgrade all
+linbpq-flexnet nodes of a mesh together: an older node still adds the
+incoming link, so routes between an old and a new node are priced by
+two different rules until both run v2.15.0. (X)Net and PC/Flexnet
+neighbours need nothing.
+
+Nodes listed on the registry (https://gw.iw2ohx.net/flexnet/) will be
+told once a day on the console that v2.15.0 is out.
+
+Source, docs and release notes:
+https://github.com/onionuser79/linbpq-flexnet
+
+Thanks to all users for the feedback. Reports welcome.
+
+73 de Marco IW2OHX
