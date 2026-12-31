@@ -7,8 +7,7 @@ command details are in [README.md](README.md); protocol details in
 
 | Version | Date | LinBPQ base | Highlights |
 |---|---|---|---|
-| [2.15.0](#v2150--2026-12-31) | 2026-12-31 | 6.0.26.8 | Advertised costs carry the link to the receiving neighbour, as (X)Net |
-| [2.14.2](#v2142--2026-12-31) | 2026-12-31 | 6.0.26.8 | `D` shows a direct neighbour's cost as its link `Q/T`; no stale route line |
+| [2.15.0](#v2150--2026-12-31) | 2026-12-31 | 6.0.26.8 | Route costs priced as (X)Net prices them; `D` shows a neighbour's link `Q/T` and no stale route line |
 | [2.14.1](#v2141--2026-12-30) | 2026-12-30 | 6.0.26.8 | A call without SSID means SSID 0 in `C` and `D`; next hops follow link-time changes |
 | [2.14.0](#v2140--2026-12-29) | 2026-12-29 | 6.0.26.8 | `C` chooses NET/ROM or FlexNet by cost; opt-in public node list; `LISTEN -P CE` |
 | [2.13.1](#v2131--2026-12-28) | 2026-12-28 | 6.0.26.8 | Upstream rebase (ARDOP Burst fix, telnet option parsing); debug trace rotates by size |
@@ -91,15 +90,7 @@ when advertising, and offers are compared as received.**
   `Q/T`, as `FL` shows it. `C` with `FLEXNETCBYCOST`, `D` and the
   next-hop choice all use this one value.
 
-Upgrade: drop-in, no configuration change. **Wire: the costs this node
-advertises change** (the format does not). Upgrade every linbpq-flexnet
-node in a mesh together: a node on an older version still adds the
-link a route came in on, so routes between an old and a new node are
-priced by different rules until both run v2.15.0.
-
-## v2.14.2 — 2026-12-31
-
-**`D` shows a direct neighbour's cost as its link `Q/T`.**
+Also in this release (display):
 
 - A neighbour's own destination row is entered at cost 1 when the
   link comes up, and `D <call>`, the `D <call> *` header and the `D`
@@ -117,8 +108,11 @@ priced by different rules until both run v2.15.0.
   otherwise the route line is built from the D table, as for a
   destination with no cached chain.
 
-Upgrade: drop-in, no configuration change. Wire: no change. Display
-only — routing is unchanged.
+Upgrade: drop-in, no configuration change. **Wire: the costs this node
+advertises change** (the format does not). Upgrade every linbpq-flexnet
+node in a mesh together: a node on an older version still adds the
+link a route came in on, so routes between an old and a new node are
+priced by different rules until both run v2.15.0.
 
 ## v2.14.1 — 2026-12-30
 

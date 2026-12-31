@@ -7487,7 +7487,7 @@ static void flex_show_dest_detail(TRANSPORTENTRY * Session,
         (!e->via_callsign[0] ||
          flex_same_station(e->path_hops[0], e->via_callsign)))
     {
-        /* v2.14.2: a chain that leaves by another neighbour than the
+        /* v2.15: a chain that leaves by another neighbour than the
            current next hop was cached before the route moved (-4 showed
            `IW2OHX-14 T=1` via IQ2LB, probed while the -14 link was still
            down after a restart); the synthesized route is the true one. */

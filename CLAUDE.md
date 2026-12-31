@@ -592,7 +592,7 @@ Three compile-time switches, and the way to set them is not obvious:
   `flex_expected_rtt` advertises at live link times, and the gap made a
   -14/-4 L2 loop for IQ2LB 0-3 (-4 forwarded via -14 and offered -14 the
   direct 18). Check both sides with `D <call>-0 *` on each node.
-- **v2.14.2 (2026-12-31) `D` T=**: a neighbour's offer already includes its
+- **v2.15.0 (2026-12-31, folds the unreleased v2.14.2) `D` T=**: a neighbour's offer already includes its
   link time to us ((X)Net adds the Q/T of the link it advertises on; we add
   ours in `flex_expected_rtt`), so D shows `e->rtt` as received. Only a
   neighbour's own row (entered at cost 1) shows the link Q/T
