@@ -51,7 +51,7 @@
  * FlexNetVersion below has external linkage so Cmd.c can refer to it
  * without including this file.
  */
-#define FLEXNET_VERSION_STR   "v2.14.2"
+#define FLEXNET_VERSION_STR   "v2.15.0"
 #define FLEXNET_VERSION_PROTO "linbpq-1.9"
 
 const char FlexNetVersion[] = FLEXNET_VERSION_STR;
@@ -2486,7 +2486,10 @@ static int  flex_parse_bool_line(const char * line, const char * key,
 static int  flex_parse_lt3byte_line(const char * line);
 static int  flex_find_dest_for_target(const char * target);
 static int  flex_find_best_dest(const char * base, int ssid);
-static int  flex_dest_cost_here(int rtt, int sess_idx);
+static int  flex_offer_cost(int rtt, int si, const char * call,
+                            int ssid_lo, int ssid_hi);
+static int  flex_sess_link_qt(int si);
+static int  flex_fl_qt_avg(int own, int peer, int floor_one);
 static BOOL flex_chain_has_call(const char chain[][FLEXNET_MAX_CALLSIGN],
                                 int n, const char * call);
 /* Callsign decoders. ConvFromAX25 writes more than 10 chars, so both
@@ -6167,7 +6170,8 @@ static int flex_find_best_dest(const char * base, int ssid)
         if (d->rtt >= FLEXNET_RTT_INFINITY) continue;
         if (strcasecmp(d->callsign, base) != 0) continue;
         if (ssid >= 0 && (ssid < d->ssid_lo || ssid > d->ssid_hi)) continue;
-        int c = flex_dest_cost_here(d->rtt, d->via_session_idx);
+        int c = flex_offer_cost(d->rtt, d->via_session_idx,
+                                d->callsign, d->ssid_lo, d->ssid_hi);
         if (c < best_cost)
         {
             best = i;
@@ -7451,27 +7455,10 @@ static int flex_path_cache_load(void)
 
 /* ── D Command: Detail View ─────────────────────────────────────────── */
 
-static int flex_fl_qt_avg(int own, int peer, int floor_one);
-
-/* T= for D. A neighbour's offer already carries its link time to us
- * ((X)Net adds the Q/T of the link it advertises on; we add our own in
- * flex_expected_rtt), so it is shown as received. The one row with no
- * link time in it is a neighbour's own entry, which we enter at cost 1
- * (flex_add_neighbour_entry): (X)Net shows the link's Q/T there, the
- * value FL prints for the same link. */
 static int flex_dest_shown_cost(const struct FLEXNET_DEST_ENTRY * e)
 {
-    int si = e->via_session_idx;
-    if (e->rtt >= FLEXNET_RTT_INFINITY ||
-        !flex_dest_is_session_peer(si, e->callsign, e->ssid_lo, e->ssid_hi))
-        return e->rtt;
-    const struct FLEXNET_SESSION * sess = &FlexNetSessions[si];
-    int own = sess->lt_sample_count ? (int)sess->our_link_time : -1;
-    int peer = sess->peer_lt_count
-        ? (int)(sess->peer_link_time > 99999 ? 99999 : sess->peer_link_time)
-        : -1;
-    int qt = flex_fl_qt_avg(own, peer, 1);
-    return qt > 0 ? qt : e->rtt;
+    return flex_offer_cost(e->rtt, e->via_session_idx,
+                           e->callsign, e->ssid_lo, e->ssid_hi);
 }
 
 static void flex_show_dest_detail(TRANSPORTENTRY * Session,
@@ -9876,23 +9863,45 @@ static void flex_learned_add(int sess_idx,
                 r->rtt_at_neighbour, sess_idx, st->count);
 }
 
-/* A reported route cost seen from this node: plus our measured link time
- * to the neighbour it came from. Infinity stays infinity, and a session
- * that is gone adds nothing (its routes are about to be withdrawn).
- */
-static int flex_dest_cost_here(int rtt, int sess_idx)
+/* Q/T of session si's link as FL prints it ((own + peer) / 2, rounded
+ * half up, at least 1), or -1 while neither side has measured it. */
+static int flex_sess_link_qt(int si)
+{
+    if (si < 0 || si >= g_flex_max_sessions || !FlexNetSessions[si].active)
+        return -1;
+    const struct FLEXNET_SESSION * sess = &FlexNetSessions[si];
+    int own = sess->lt_sample_count ? (int)sess->our_link_time : -1;
+    int peer = sess->peer_lt_count
+        ? (int)(sess->peer_link_time > 99999 ? 99999 : sess->peer_link_time)
+        : -1;
+    return flex_fl_qt_avg(own, peer, 1);
+}
+
+/* v2.15 — the cost of an offer from session si, as this node chooses
+ * routes by it and shows it in D: the offer AS RECEIVED ('+' penalty
+ * already in `rtt`). Captures of (X)Net on 2026-12-31 show why nothing
+ * is added: (X)Net sends its own T plus its own rtt on the link it sends
+ * on (T+0 on links where its rtt is 0, T+2 where it is 2) and lists a
+ * received offer unchanged (only '+' adds 2000), so the link between two
+ * nodes is in the offer already, put there by the sender.
+ * The exception is the neighbour's own row, entered at cost 1 when the
+ * link comes up: (X)Net never advertises its own call, so that row costs
+ * the link's Q/T (plus the link's '+' penalty, if any). */
+static int flex_offer_cost(int rtt, int si, const char * call,
+                           int ssid_lo, int ssid_hi)
 {
     if (rtt >= FLEXNET_RTT_INFINITY) return FLEXNET_RTT_INFINITY;
-    if (sess_idx < 0 || sess_idx >= g_flex_max_sessions ||
-        !FlexNetSessions[sess_idx].active)
+    if (!flex_dest_is_session_peer(si, call, ssid_lo, ssid_hi))
         return rtt;
-    int c = rtt + FlexNetSessions[sess_idx].our_link_time;
+    int qt = flex_sess_link_qt(si);
+    if (qt <= 0) return rtt;
+    int c = flex_link_opts_cost(flex_sess_link_opts(si), qt);
     return c < FLEXNET_RTT_INFINITY ? c : FLEXNET_RTT_INFINITY - 1;
 }
 
 /* B-2: choose a destination's next hop again from what the active
- * sessions offer now (learned[]), by the same cost-from-here rule as
- * flex_dtable_merge() and keeping the incumbent on a tie (§7.2).
+ * sessions offer now (learned[]), by the same rule as flex_dtable_merge()
+ * (flex_offer_cost) and keeping the incumbent on a tie (§7.2).
  *
  * Needed whenever the current source goes away or changes its offer.
  * Before v2.6.1 the D table only ever moved when a peer happened to send
@@ -9931,7 +9940,8 @@ static int flex_dest_best_offer(int idx, int * eff_out)
                 break;
             int eff  = flex_link_opts_cost(flex_sess_link_opts(si),
                                            lr->rtt_at_neighbour);
-            int here = flex_dest_cost_here(eff, si);
+            int here = flex_offer_cost(eff, si, d->callsign,
+                                       d->ssid_lo, d->ssid_hi);
             if (here < best_here ||
                 (here == best_here && si == d->via_session_idx))
             {
@@ -9995,7 +10005,7 @@ static void flex_dest_reelect_via(int si)
 
 /* v2.14.1 — re-choose every finite row's next hop from the current
  * offers, on a timer. A row only moved when a peer sent something, but
- * cost from here also moves with our link time to each neighbour, and
+ * a neighbour's own row moves with its link's Q/T (flex_offer_cost), and
  * flex_expected_rtt() advertises from those live link times. The two
  * drifted apart on IW2OHX-4 (2026-12-30): IQ2LB 0-3 had gone via
  * IW2OHX-14 (34) while both direct RF links were slow, stayed there
@@ -10116,15 +10126,18 @@ static int flex_dtable_merge(struct FLEXNET_DEST_ENTRY * incoming,
         BOOL was_up = FlexNetDests[idx].rtt < FLEXNET_RTT_INFINITY;
         char was_via[FLEXNET_MAX_CALLSIGN];
         snprintf(was_via, sizeof(was_via), "%s", FlexNetDests[idx].via_callsign);
-        /* v2.5 — compare what each path costs FROM HERE: the reported
-           cost plus our link time to the neighbour that reported it, the
-           sum flex_expected_rtt() already advertises. Comparing reported
-           costs alone made a slow RF neighbour's routes look as cheap as
-           a fast AXUDP neighbour's. rtt itself stays as reported. */
+        /* v2.15 — compare offers as received (flex_offer_cost): the
+           sender has already added its link time to us. A slow RF
+           neighbour's routes still cost more, because that neighbour
+           adds its rtt on the RF link. rtt itself stays as reported. */
         int new_is_better =
-            (flex_dest_cost_here(eff_rtt, sess_idx) <
-             flex_dest_cost_here(FlexNetDests[idx].rtt,
-                                 FlexNetDests[idx].via_session_idx));
+            (flex_offer_cost(eff_rtt, sess_idx, incoming->callsign,
+                             incoming->ssid_lo, incoming->ssid_hi) <
+             flex_offer_cost(FlexNetDests[idx].rtt,
+                             FlexNetDests[idx].via_session_idx,
+                             FlexNetDests[idx].callsign,
+                             FlexNetDests[idx].ssid_lo,
+                             FlexNetDests[idx].ssid_hi));
         int new_is_withdraw_from_current =
             existing_is_current && incoming->is_infinity;
 
@@ -10735,10 +10748,15 @@ static int flex_expected_rtt(int peer_idx, const char * dest_call,
                 flex_dest_is_session_peer(si, dest_call, ssid_lo, ssid_hi);
             if (!flex_link_opts_source_allows(opts, is_nbr)) break;
 
-            int link_rtt = FlexNetSessions[si].our_link_time;
-            if (link_rtt < 1) link_rtt = 1;
-            int raw = lr->rtt_at_neighbour + link_rtt;
-            if (raw >= FLEXNET_RTT_INFINITY) raw = FLEXNET_RTT_INFINITY - 1;
+            /* v2.15 — the offer as this node values it (flex_offer_cost:
+               as received, a neighbour's own row at the link's Q/T); our
+               link time to the RECEIVING neighbour is added below. */
+            int raw = lr->rtt_at_neighbour;
+            if (is_nbr)
+            {
+                int qt = flex_sess_link_qt(si);
+                if (qt > 0) raw = qt;
+            }
             int cand = flex_link_opts_cost(opts, raw);
             if (cand < best)
             {
@@ -10749,6 +10767,17 @@ static int flex_expected_rtt(int peer_idx, const char * dest_call,
             }
             break;
         }
+    }
+
+    /* v2.15 — plus our own rtt on the link to the neighbour we tell, as
+       (X)Net does (captured 2026-12-31: T+0 where its own rtt is 0, T+2
+       where it is 2). Until that link is measured nothing is added. */
+    if (best_src >= 0 && peer_idx >= 0 && peer_idx < g_flex_max_sessions &&
+        FlexNetSessions[peer_idx].active &&
+        FlexNetSessions[peer_idx].lt_sample_count > 0)
+    {
+        best += FlexNetSessions[peer_idx].our_link_time;
+        if (best >= FLEXNET_RTT_INFINITY) best = FLEXNET_RTT_INFINITY - 1;
     }
 
     if (src_idx_out)        *src_idx_out        = best_src;
@@ -13182,8 +13211,7 @@ int FlexNet_RouteCost(unsigned char * axcall)
     int best = flex_find_dest_for_target(target);
     if (best < 0)
         return -1;
-    int c = flex_dest_cost_here(FlexNetDests[best].rtt,
-                                FlexNetDests[best].via_session_idx);
+    int c = flex_dest_shown_cost(&FlexNetDests[best]);
     return c < FLEXNET_RTT_INFINITY ? c : -1;
 }
 

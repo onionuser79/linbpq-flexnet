@@ -38,6 +38,9 @@ struct FLEXNET_SESSION
     LINKTABLE * LINK;
     BOOL active;
     int  our_link_time;
+    int  lt_sample_count;
+    int  peer_link_time;
+    int  peer_lt_count;
     int  port;
 };
 static struct FLEXNET_SESSION FlexNetSessions[FLEXNET_MAX_SESSIONS];
@@ -87,6 +90,9 @@ static void add_session(int si, const char * call, int link_time, int port)
     FlexNetSessions[si].LINK = &links[si];
     FlexNetSessions[si].active = TRUE;
     FlexNetSessions[si].our_link_time = link_time;
+    FlexNetSessions[si].lt_sample_count = 1;
+    FlexNetSessions[si].peer_link_time = link_time;
+    FlexNetSessions[si].peer_lt_count = 1;
     FlexNetSessions[si].port = port;
 }
 
@@ -172,13 +178,16 @@ static void test_orphan_healed(void)
        "orphan: re-attached to the cheapest live source");
 }
 
-static void test_cost_from_here(void)
+/* v2.15 — an offer is compared as received: the sender has added its
+   own link time to us already, as (X)Net does. A slow link to NODEB is
+   in NODEB's offer, not added here a second time. */
+static void test_offer_as_received(void)
 {
     two_neighbours(10, 20);
     FlexNetSessions[1].our_link_time = 50;      /* slow RF to NODEB */
     int i = dest("DEST", FLEXNET_RTT_INFINITY, -1);
     flex_dest_reelect(i);
-    ok(FlexNetDests[i].via_session_idx == 2, "from here: 20+2 beats 10+50");
+    ok(FlexNetDests[i].via_session_idx == 1, "as received: 10 beats 20");
 }
 
 static void test_penalty_link_loses(void)
@@ -228,18 +237,22 @@ static void test_transit_off(void)
        "transit off: nothing to choose from, infinity");
 }
 
-/* v2.14.1 — IW2OHX-4, IQ2LB 0-3: direct RF neighbour (offer 1) beside
-   IW2OHX-14 (offer 34). The row moved to -14 while the RF link was slow
-   and must come back once it is fast again, without any new record. */
+/* v2.14.1 — IW2OHX-4, IQ2LB 0-3: the direct RF neighbour (its own row,
+   entered at 1) beside IW2OHX-14 (offer 34). The row moved to -14 while
+   the RF link was slow and must come back once it is fast again, without
+   any new record. v2.15: the neighbour's own row costs the link's Q/T. */
 static void test_periodic_follows_link_time(void)
 {
-    two_neighbours(1, 34);
-    FlexNetSessions[1].our_link_time = 60;      /* RF slow: 61 vs 36 */
-    FlexNetSessions[2].our_link_time = 1;
-    int i = dest("DEST", 34, 2);
+    reset();
+    add_session(1, "NODEB", 60, 2);             /* RF slow: Q/T 60 vs 34 */
+    add_session(2, "NODEC", 1, 3);
+    learn(1, "NODEB", 1);
+    learn(2, "NODEB", 34);
+    int i = dest("NODEB", 34, 2);
     flex_dest_reelect_all();
-    ok(FlexNetDests[i].via_session_idx == 2, "periodic: -14 kept while RF slow");
-    FlexNetSessions[1].our_link_time = 17;      /* RF recovered: 18 vs 35 */
+    ok(FlexNetDests[i].via_session_idx == 2, "periodic: NODEC kept while RF slow");
+    FlexNetSessions[1].our_link_time = 17;      /* RF recovered: Q/T 17 */
+    FlexNetSessions[1].peer_link_time = 17;
     flex_dest_reelect_all();
     ok(FlexNetDests[i].via_session_idx == 1 && FlexNetDests[i].rtt == 1,
        "periodic: back to the direct neighbour");
@@ -288,7 +301,7 @@ int main(void)
     test_no_alternative_goes_infinite();
     test_dead_session_rows_fail_over();
     test_orphan_healed();
-    test_cost_from_here();
+    test_offer_as_received();
     test_penalty_link_loses();
     test_tie_keeps_incumbent();
     test_rtt0_and_other_rows_ignored();

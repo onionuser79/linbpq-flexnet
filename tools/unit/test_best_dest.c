@@ -21,8 +21,23 @@ typedef int BOOL;
 #define TRUE  1
 #define FALSE 0
 
-struct FLEXNET_SESSION { BOOL active; int our_link_time; };
+struct FLEXNET_SESSION
+{
+    BOOL active;
+    int  our_link_time, lt_sample_count, peer_link_time, peer_lt_count;
+};
 static struct FLEXNET_SESSION FlexNetSessions[FLEXNET_MAX_SESSIONS];
+
+/* Rows named NBR1 / NBR2 are the own rows of the neighbours on sessions
+   1 / 2 (flex_offer_cost prices those at the link's Q/T). */
+static BOOL flex_dest_is_session_peer(int si, const char * call, int lo, int hi)
+{
+    (void)lo; (void)hi;
+    return (si == 1 && strcmp(call, "NBR1") == 0) ||
+           (si == 2 && strcmp(call, "NBR2") == 0);
+}
+static int flex_sess_link_opts(int si) { (void)si; return 0; }
+static int flex_link_opts_cost(int opts, int rtt) { (void)opts; return rtt; }
 
 #include "extracted_best_dest.inc"
 
@@ -93,13 +108,23 @@ static void test_bare_call_is_ssid0(void)
     ok(flex_find_best_dest("NODEX", -1) == 0, "ssid -1 still = any (D fallback)");
 }
 
-static void test_cost_from_here(void)
+/* v2.15 — rows compare as received; the slow link to NODEB is already
+   in NODEB's offer. Only a neighbour's own row is priced at its link. */
+static void test_offer_as_received(void)
 {
     reset();
     FlexNetSessions[1].our_link_time = 50;      /* slow RF neighbour */
-    row("DEST", 0, 15, 10, 1);                  /* 60 from here */
-    int fast = row("DEST", 0, 15, 20, 2);       /* 22 from here */
-    ok(flex_find_dest_for_target("DEST") == fast, "20+2 beats 10+50");
+    int first = row("DEST", 0, 15, 10, 1);
+    row("DEST", 0, 15, 20, 2);
+    ok(flex_find_dest_for_target("DEST") == first, "10 beats 20, as received");
+
+    FlexNetSessions[1].lt_sample_count = 1;
+    FlexNetSessions[1].peer_link_time = 50;
+    FlexNetSessions[1].peer_lt_count = 1;
+    row("NBR1", 0, 15, 1, 1);                   /* own row: Q/T 50 */
+    int via2 = row("NBR1", 0, 15, 20, 2);
+    ok(flex_find_dest_for_target("NBR1") == via2,
+       "neighbour's own row costs its link Q/T (50) and loses to 20");
 }
 
 static void test_tie_keeps_table_order(void)
@@ -115,7 +140,7 @@ int main(void)
     test_cheapest_overlapping_row();
     test_ssid_and_infinity();
     test_bare_call_is_ssid0();
-    test_cost_from_here();
+    test_offer_as_received();
     test_tie_keeps_table_order();
     printf("test_best_dest: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
