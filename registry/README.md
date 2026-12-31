@@ -13,7 +13,10 @@ terms: [plans/node-registry/](../plans/node-registry/README.md).
 | `GET /flexnet/nodes.json` | The same list for scripts |
 
 Rules: one accepted report per callsign per hour and 50 requests per
-source address per day (HTTP 429 beyond). A row is greyed out after 30
+source address per day (HTTP 429 beyond). A report whose `flexnet_version`
+or `linbpq_version` differs from the stored one is accepted inside the hour:
+a node restarted on a new build reports only once, 120 s after start, and
+then not for a day. A row is greyed out after 30
 days without a report and deleted after 90. The source address is kept
 only for the per-address limit and is never shown.
 

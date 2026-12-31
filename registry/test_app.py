@@ -52,6 +52,16 @@ def test_second_report_within_hour_429(reg):
     assert post(c, GOOD).status_code == 429
 
 
+@pytest.mark.parametrize("field", ["flexnet_version", "linbpq_version"])
+def test_upgrade_within_hour_accepted(reg, field):
+    _, c = reg
+    assert post(c, GOOD).status_code == 200
+    assert post(c, {**GOOD, field: "9.9.9", "destinations": 7}).status_code == 200
+    n = c.get("/nodes.json").json()["nodes"][0]
+    assert n[field] == "9.9.9" and n["destinations"] == 7
+    assert post(c, {**GOOD, field: "9.9.9"}).status_code == 429
+
+
 def test_lowercase_call_normalised(reg):
     _, c = reg
     assert post(c, {**GOOD, "callsign": "nodeb"}).status_code == 200

@@ -179,9 +179,16 @@ async def register(request: Request) -> PlainTextResponse:
         except Invalid as e:
             return PlainTextResponse(f"invalid field: {e}\n", status_code=400)
 
-        prev = con.execute("SELECT last_seen FROM nodes WHERE callsign = ?",
+        prev = con.execute("""SELECT last_seen, flexnet_version, linbpq_version
+                              FROM nodes WHERE callsign = ?""",
                            (row["callsign"],)).fetchone()
-        if prev and now - prev["last_seen"] < PER_CALL_SECONDS:
+        # A node restarted on a new build reports once, 120 s after start, and
+        # then not for a day: refusing that report would list the old version
+        # until tomorrow. The per-IP limit still caps a client that flips it.
+        upgraded = prev and (
+            prev["flexnet_version"] != row["flexnet_version"]
+            or prev["linbpq_version"] != row["linbpq_version"])
+        if prev and not upgraded and now - prev["last_seen"] < PER_CALL_SECONDS:
             return PlainTextResponse("already reported this hour\n",
                                      status_code=429)
 
