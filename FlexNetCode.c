@@ -51,7 +51,7 @@
  * FlexNetVersion below has external linkage so Cmd.c can refer to it
  * without including this file.
  */
-#define FLEXNET_VERSION_STR   "v2.14.1"
+#define FLEXNET_VERSION_STR   "v2.14.2"
 #define FLEXNET_VERSION_PROTO "linbpq-1.9"
 
 const char FlexNetVersion[] = FLEXNET_VERSION_STR;
@@ -7451,16 +7451,38 @@ static int flex_path_cache_load(void)
 
 /* ── D Command: Detail View ─────────────────────────────────────────── */
 
+static int flex_fl_qt_avg(int own, int peer, int floor_one);
+
+/* T= for D. A neighbour's offer already carries its link time to us
+ * ((X)Net adds the Q/T of the link it advertises on; we add our own in
+ * flex_expected_rtt), so it is shown as received. The one row with no
+ * link time in it is a neighbour's own entry, which we enter at cost 1
+ * (flex_add_neighbour_entry): (X)Net shows the link's Q/T there, the
+ * value FL prints for the same link. */
+static int flex_dest_shown_cost(const struct FLEXNET_DEST_ENTRY * e)
+{
+    int si = e->via_session_idx;
+    if (e->rtt >= FLEXNET_RTT_INFINITY ||
+        !flex_dest_is_session_peer(si, e->callsign, e->ssid_lo, e->ssid_hi))
+        return e->rtt;
+    const struct FLEXNET_SESSION * sess = &FlexNetSessions[si];
+    int own = sess->lt_sample_count ? (int)sess->our_link_time : -1;
+    int peer = sess->peer_lt_count
+        ? (int)(sess->peer_link_time > 99999 ? 99999 : sess->peer_link_time)
+        : -1;
+    int qt = flex_fl_qt_avg(own, peer, 1);
+    return qt > 0 ? qt : e->rtt;
+}
+
 static void flex_show_dest_detail(TRANSPORTENTRY * Session,
     char ** Bufferptr_p, int dest_idx,
     const char * query_call, int query_ssid)
 {
     struct FLEXNET_DEST_ENTRY * e = &FlexNetDests[dest_idx];
 
-    /* Header: *** CALL  (lo-hi) T=rtt */
     *Bufferptr_p = Cmdprintf(Session, *Bufferptr_p,
         "*** %s  (%d-%d) T=%d\r",
-        e->callsign, e->ssid_lo, e->ssid_hi, e->rtt);
+        e->callsign, e->ssid_lo, e->ssid_hi, flex_dest_shown_cost(e));
 
     /* Check for cached path. One that runs through us again is a loop
        (v2.6) and is not shown; the synthesized route below is. */
@@ -7604,7 +7626,7 @@ static void flex_show_dest_alts(TRANSPORTENTRY * Session,
 
     *Bufferptr_p = Cmdprintf(Session, *Bufferptr_p,
         "*** %s  (%d-%d) T=%d\r",
-        e->callsign, e->ssid_lo, e->ssid_hi, e->rtt);
+        e->callsign, e->ssid_lo, e->ssid_hi, flex_dest_shown_cost(e));
 
     for (int si = 0; si < g_flex_max_sessions; si++)
     {
@@ -7683,7 +7705,10 @@ static int flex_dest_cmp_qs(const void * a, const void * b)
     switch (g_dest_sort_mode_qs)
     {
     case 1: /* COST — ascending RTT, ties broken by callsign */
-        if (ea->rtt != eb->rtt) return ea->rtt - eb->rtt;
+    {
+        int ca = flex_dest_shown_cost(ea), cb = flex_dest_shown_cost(eb);
+        if (ca != cb) return ca - cb;
+    }
         return strcasecmp(ea->callsign, eb->callsign);
     case 2: /* CALL — alphabetical, ties broken by ssid_lo */
     {
@@ -8089,7 +8114,7 @@ void FlexNet_CmdDest(TRANSPORTENTRY * Session, char * Bufferptr,
         char cell[40];
         int  clen = snprintf(cell, sizeof(cell),
             "%-6s %-5s %5d%-2s",
-            e->callsign, ssid_range, e->rtt,
+            e->callsign, ssid_range, flex_dest_shown_cost(e),
             path_mark[0] ? "! " : "  ");
         if (clen < 0) clen = 0;
         if (clen > (int)sizeof(cell) - 1) clen = (int)sizeof(cell) - 1;

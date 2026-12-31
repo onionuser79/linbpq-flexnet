@@ -592,6 +592,13 @@ Three compile-time switches, and the way to set them is not obvious:
   `flex_expected_rtt` advertises at live link times, and the gap made a
   -14/-4 L2 loop for IQ2LB 0-3 (-4 forwarded via -14 and offered -14 the
   direct 18). Check both sides with `D <call>-0 *` on each node.
+- **v2.14.2 (2026-12-31) `D` T=**: a neighbour's offer already includes its
+  link time to us ((X)Net adds the Q/T of the link it advertises on; we add
+  ours in `flex_expected_rtt`), so D shows `e->rtt` as received. Only a
+  neighbour's own row (entered at cost 1) shows the link Q/T
+  (`flex_dest_shown_cost`, same `flex_fl_qt_avg` as FL). A first attempt
+  added own link time to every row and double-counted: right after a relink
+  (X)Net's Q/T is (1+600)/2 = 301, so its offers are inflated for minutes.
 - `ConvFromAX25()` writes **more than 10 chars**. Normalised-callsign buffers
   are `char buf[20]`, never `char buf[FLEXNET_MAX_CALLSIGN]` — a real overflow
   was fixed from getting this wrong.
@@ -600,7 +607,7 @@ Three compile-time switches, and the way to set them is not obvious:
 
 Two constants at the top of `FlexNetCode.c`:
 
-- `FLEXNET_VERSION_STR` (currently `"v2.14.0"`) — user-facing, shown by `V`.
+- `FLEXNET_VERSION_STR` (currently `"v2.14.2"`) — user-facing, shown by `V`.
   Bump every release, **including version-string-only releases**: the string
   tracks the upstream baseline even when nothing functional changed.
 - `FLEXNET_VERSION_PROTO` (currently `"linbpq-1.9"`) — wire-visible identity in

@@ -7,6 +7,7 @@ command details are in [README.md](README.md); protocol details in
 
 | Version | Date | LinBPQ base | Highlights |
 |---|---|---|---|
+| [2.14.2](#v2142--2026-12-31) | 2026-12-31 | 6.0.26.8 | `D` shows a direct neighbour's cost as its link `Q/T` |
 | [2.14.1](#v2141--2026-12-30) | 2026-12-30 | 6.0.26.8 | A call without SSID means SSID 0 in `C` and `D`; next hops follow link-time changes |
 | [2.14.0](#v2140--2026-12-29) | 2026-12-29 | 6.0.26.8 | `C` chooses NET/ROM or FlexNet by cost; opt-in public node list; `LISTEN -P CE` |
 | [2.13.1](#v2131--2026-12-28) | 2026-12-28 | 6.0.26.8 | Upstream rebase (ARDOP Burst fix, telnet option parsing); debug trace rotates by size |
@@ -65,6 +66,22 @@ command details are in [README.md](README.md); protocol details in
 **Upgrade:** a node that rotates the trace with logrotate should either
 drop that rule or set `FLEXNETLOGSIZE 0`: both write `.1`, `.2`. No wire
 change.
+
+## v2.14.2 — 2026-12-31
+
+**`D` shows a direct neighbour's cost as its link `Q/T`.**
+
+- A neighbour's own destination row is entered at cost 1 when the
+  link comes up, and `D <call>`, the `D <call> *` header and the `D`
+  listing printed that 1 whatever the link was like, while `FL` showed
+  a `Q/T` of 9 for the same link. They now show the link's `Q/T`, as
+  (X)Net does, so `D` agrees with `FL` and with what neighbours further
+  away receive. Rows learned from a neighbour are unchanged: their
+  offer already includes the neighbour's link time to this node.
+  `D /COST` sorts by the value shown.
+
+Upgrade: drop-in, no configuration change. Wire: no change. Display
+only — routing is unchanged.
 
 ## v2.14.1 — 2026-12-30
 
