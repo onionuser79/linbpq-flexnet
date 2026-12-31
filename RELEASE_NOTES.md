@@ -7,7 +7,7 @@ command details are in [README.md](README.md); protocol details in
 
 | Version | Date | LinBPQ base | Highlights |
 |---|---|---|---|
-| [2.14.2](#v2142--2026-12-31) | 2026-12-31 | 6.0.26.8 | `D` shows a direct neighbour's cost as its link `Q/T` |
+| [2.14.2](#v2142--2026-12-31) | 2026-12-31 | 6.0.26.8 | `D` shows a direct neighbour's cost as its link `Q/T`; no stale route line |
 | [2.14.1](#v2141--2026-12-30) | 2026-12-30 | 6.0.26.8 | A call without SSID means SSID 0 in `C` and `D`; next hops follow link-time changes |
 | [2.14.0](#v2140--2026-12-29) | 2026-12-29 | 6.0.26.8 | `C` chooses NET/ROM or FlexNet by cost; opt-in public node list; `LISTEN -P CE` |
 | [2.13.1](#v2131--2026-12-28) | 2026-12-28 | 6.0.26.8 | Upstream rebase (ARDOP Burst fix, telnet option parsing); debug trace rotates by size |
@@ -79,6 +79,13 @@ change.
   away receive. Rows learned from a neighbour are unchanged: their
   offer already includes the neighbour's link time to this node.
   `D /COST` sorts by the value shown.
+- The `route:` line of `D <call>` could show a hop chain cached before
+  the route moved to another neighbour — for example a neighbour shown
+  at its direct link cost but routed through a third station, because
+  the chain was learned while the direct link was still down. A cached
+  chain is now shown only when it starts at the current next hop;
+  otherwise the route line is built from the D table, as for a
+  destination with no cached chain.
 
 Upgrade: drop-in, no configuration change. Wire: no change. Display
 only — routing is unchanged.

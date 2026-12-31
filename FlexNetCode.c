@@ -7496,8 +7496,14 @@ static void flex_show_dest_detail(TRANSPORTENTRY * Session,
             me) &&
         flex_chain_ends_at(
             (const char (*)[FLEXNET_MAX_CALLSIGN])e->path_hops, e->path_len,
-            e->callsign, e->ssid_lo, e->ssid_hi))
+            e->callsign, e->ssid_lo, e->ssid_hi) &&
+        (!e->via_callsign[0] ||
+         flex_same_station(e->path_hops[0], e->via_callsign)))
     {
+        /* v2.14.2: a chain that leaves by another neighbour than the
+           current next hop was cached before the route moved (-4 showed
+           `IW2OHX-14 T=1` via IQ2LB, probed while the -14 link was still
+           down after a restart); the synthesized route is the true one. */
         /* Show cached path. PATH_REP from xnet does not include the
            originator in the hop list (we were the originator), so prepend
            MYCALL to match xnet's own D-command display convention. */

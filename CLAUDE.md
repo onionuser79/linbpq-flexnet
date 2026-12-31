@@ -599,6 +599,10 @@ Three compile-time switches, and the way to set them is not obvious:
   (`flex_dest_shown_cost`, same `flex_fl_qt_avg` as FL). A first attempt
   added own link time to every row and double-counted: right after a relink
   (X)Net's Q/T is (1+600)/2 = 301, so its offers are inflated for minutes.
+  Same release: D's `route:` uses a cached chain only if `path_hops[0]` is
+  the current `via_callsign` — -4 showed `-14 T=1` routed via IQ2LB, a chain
+  probed while the -14 link was still down after a restart. (The peer-answer
+  path already treats a direct neighbour as one hop.)
 - `ConvFromAX25()` writes **more than 10 chars**. Normalised-callsign buffers
   are `char buf[20]`, never `char buf[FLEXNET_MAX_CALLSIGN]` — a real overflow
   was fixed from getting this wrong.

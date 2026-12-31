@@ -910,7 +910,8 @@ entry it is the link's `Q/T`, the value `FL` shows for that link, as
 (X)Net does.
 
 `!` marks a destination whose full path is cached (from a path reply);
-the detail view then shows the hop chain. The full listing ends with the
+the detail view then shows the hop chain, as long as it starts at the
+current next hop (otherwise the route line is built from the D table). The full listing ends with the
 node's own local callsigns, if any: `FLEXNETLOCAL` / `FLEXNETEXTERNAL`
 calls, and every `APPLICATION` call on the node's base call that the
 `FLEXNETSSIDRANGE` record carries, shown as `BBSX-8(BBS,range)`.
