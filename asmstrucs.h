@@ -1691,6 +1691,11 @@ int  FlexNet_ParseLinkOpts(const char * suffix, int * opts_out);
 UCHAR * FlexNet_L2Transit(struct PORTCONTROL * PORT, MESSAGE * Buffer,
                           UCHAR * ourdigi, int * to_port);
 BOOL FlexNet_TryAdoptSession(struct _LINKTABLE * new_link, int bpq_port);
+/* FLEXNETL2FRAMELEN: largest info field an I-frame on LINK may carry so
+   the whole frame (addresses, digis, control, PID, info) stays within the
+   cap. Returns 0 when no split is needed. */
+int  FlexNet_L2InfoCap(const struct _LINKTABLE * LINK);
+void FlexNet_NoteL2FrameSplit(void);
 void FlexNet_Log(const char * format, ...);
 void FlexNet_LogFrame(const char * tag, unsigned char * frame, int len);
 void FlexNet_NotePeerL2Restart(unsigned char * peer_axcall, int bpq_port);

@@ -51,7 +51,7 @@
  * FlexNetVersion below has external linkage so Cmd.c can refer to it
  * without including this file.
  */
-#define FLEXNET_VERSION_STR   "v2.15.0"
+#define FLEXNET_VERSION_STR   "v2.15.1"
 #define FLEXNET_VERSION_PROTO "linbpq-1.9"
 
 const char FlexNetVersion[] = FLEXNET_VERSION_STR;
@@ -743,6 +743,22 @@ BOOL g_flexnet_cbycost_enabled = TRUE;
 #define FLEXNET_CHOPCOST_DEFAULT 10
 #define FLEXNET_CHOPCOST_MAX     6000
 int  g_flexnet_chopcost = FLEXNET_CHOPCOST_DEFAULT;
+
+/* FLEXNETL2FRAMELEN — v2.15.1: the longest whole AX.25 frame (address
+   field + digis + control + PID + info, no FCS) an I-frame we originate
+   may have. 272 = 14 address + 2 + 256 info, the classic "frame without
+   digis" maximum. 2026-12-30/2027-01-01: every frame over 272 bytes on
+   the IQ2LB <-> IW2OHX-4 9k6 hop arrived with byte 273 turned into NUL
+   (`6 WAMPES` read `6 WAM ES`), under (X)Net and LinBPQ at IQ2LB and with
+   TNC2H and TNC3S at -4. A 3-digi FlexNet chain (37-byte header) plus
+   PACLEN 236 is 273 bytes; with 0-2 digis the cap is above 236 and
+   nothing changes. 0 turns the cap off. */
+#define FLEXNET_L2_FRAMELEN_DEFAULT 272
+#define FLEXNET_L2_FRAMELEN_MIN     80
+#define FLEXNET_L2_FRAMELEN_MAX     330
+#define FLEXNET_L2_INFO_FLOOR       32
+int  g_flexnet_l2_framelen = FLEXNET_L2_FRAMELEN_DEFAULT;
+static unsigned long g_l2_framelen_splits = 0;
 
 /* 192 is the classic NET/ROM default link quality: the per-hop decay the
    hop estimate assumes beyond the first hop, whose quality is known. */
@@ -3705,6 +3721,19 @@ static void flex_load_config(void)
         if (flex_parse_size_line(line, "FLEXNETCHOPCOST", 0,
                                  FLEXNET_CHOPCOST_MAX, &g_flexnet_chopcost))
             continue;
+        if (flex_parse_size_line(line, "FLEXNETL2FRAMELEN", 0,
+                                 FLEXNET_L2_FRAMELEN_MAX,
+                                 &g_flexnet_l2_framelen))
+        {
+            if (g_flexnet_l2_framelen > 0 &&
+                g_flexnet_l2_framelen < FLEXNET_L2_FRAMELEN_MIN)
+            {
+                flex_cfg_warn("FLEXNETL2FRAMELEN: below %d - %d used",
+                              FLEXNET_L2_FRAMELEN_MIN, FLEXNET_L2_FRAMELEN_MIN);
+                g_flexnet_l2_framelen = FLEXNET_L2_FRAMELEN_MIN;
+            }
+            continue;
+        }
         /* Before FLEXNETREGISTER, whose keyword is their prefix. */
         {
             char host[FLEX_REG_HOST_MAX + 1];
@@ -8780,6 +8809,11 @@ void FlexNet_CmdLinks(TRANSPORTENTRY * Session, char * Bufferptr,
                 "  (no APPLICATION call outside NODECALL's base)\r");
     }
 
+    if (g_flexnet_l2_framelen > 0)
+        Bufferptr = Cmdprintf(Session, Bufferptr,
+            "L2 frame length cap %d (FLEXNETL2FRAMELEN): split=%lu\r",
+            g_flexnet_l2_framelen, g_l2_framelen_splits);
+
     /* v2.2 rc4 — transit state, so a Phase 1 soak can be read off the
        node instead of only out of the console log. */
     if (g_flexnet_transit_enabled)
@@ -12591,6 +12625,28 @@ static int flex_l2_choose_port(struct PORTCONTROL * PORT, MESSAGE * Buffer,
  * The next hop is pinned per circuit (user, dest, port) on the first
  * frame and kept for the circuit's life; see flex_l2_must_repin().
  */
+/* Largest info field an I-frame on LINK may carry so the whole frame
+   stays within FLEXNETL2FRAMELEN. 0 = no cap needed (cap off, or the
+   limit leaves room for a full 256-byte info field). The digi count is
+   the one SETUPADDRESSES() writes: DIGIS[] entries up to the first empty
+   one, at most 8. */
+int FlexNet_L2InfoCap(const struct _LINKTABLE * LINK)
+{
+    if (!LINK || g_flexnet_l2_framelen <= 0) return 0;
+    int ndigis = 0;
+    while (ndigis < 8 && LINK->DIGIS[ndigis * 7] != 0) ndigis++;
+    int cap = g_flexnet_l2_framelen - (14 + 7 * ndigis + 2);
+    if (cap >= 256) return 0;
+    if (cap < FLEXNET_L2_INFO_FLOOR) cap = FLEXNET_L2_INFO_FLOOR;
+    return cap;
+}
+
+/* Count one I-frame split by the FLEXNETL2FRAMELEN cap (for FL). */
+void FlexNet_NoteL2FrameSplit(void)
+{
+    g_l2_framelen_splits++;
+}
+
 UCHAR * FlexNet_L2Transit(struct PORTCONTROL * PORT, MESSAGE * Buffer,
                           UCHAR * ourdigi, int * to_port)
 {

@@ -7,6 +7,7 @@ command details are in [README.md](README.md); protocol details in
 
 | Version | Date | LinBPQ base | Highlights |
 |---|---|---|---|
+| [2.15.1](#v2151--2027-01-01) | 2027-01-01 | 6.0.26.8 | I-frames on a long digi path stay within 272 bytes (`FLEXNETL2FRAMELEN`) |
 | [2.15.0](#v2150--2026-12-31) | 2026-12-31 | 6.0.26.8 | Route costs priced as (X)Net prices them; `D` shows a neighbour's link `Q/T` and no stale route line |
 | [2.14.1](#v2141--2026-12-30) | 2026-12-30 | 6.0.26.8 | A call without SSID means SSID 0 in `C` and `D`; next hops follow link-time changes |
 | [2.14.0](#v2140--2026-12-29) | 2026-12-29 | 6.0.26.8 | `C` chooses NET/ROM or FlexNet by cost; opt-in public node list; `LISTEN -P CE` |
@@ -66,6 +67,40 @@ command details are in [README.md](README.md); protocol details in
 **Upgrade:** a node that rotates the trace with logrotate should either
 drop that rule or set `FLEXNETLOGSIZE 0`: both write `.1`, `.2`. No wire
 change.
+
+## v2.15.1 — 2027-01-01
+
+**I-frames sent over a path of three or more digipeaters stay within
+272 bytes.**
+
+- **What was wrong.** A FlexNet connect that crosses several nodes
+  carries the whole digipeater chain in every frame: 7 bytes per digi.
+  With three digis the address field is 35 bytes, and a full `PACLEN
+  236` frame is 273 bytes long. On a 9600 Bd RF link it was observed
+  on the wire that every frame over 272 bytes arrived with its last
+  byte turned into NUL, whichever node software sent it, with two
+  different TNC models at the receiving end: one character lost per
+  full frame (`6 WAMPES` read `6 WAM ES`). Frames of 272 bytes or less
+  always arrived intact. 272 = 14 address bytes + control + PID + 256
+  info, the longest frame without digipeaters, so equipment sized for
+  that breaks as soon as a digi path is added to a full frame.
+- **Now.** Before an I-frame is sent, a text (PID F0) frame whose whole
+  length, address field included, would exceed `FLEXNETL2FRAMELEN`
+  (default 272) is split in two, and the rest goes out as the next
+  frame. The data and its order are unchanged. NET/ROM (CF) and FlexNet
+  (CE) frames are never split. With up to two digis a 236-byte frame
+  fits and nothing changes; with three the longest info field is 235,
+  with eight 200. `FL` shows the limit and how many frames were split.
+  `FLEXNETL2FRAMELEN 0` turns the limit off.
+
+The frames affected are the ones the node **sends** as one end of a
+connection. A node cannot shorten frames it only digipeats, so the
+limit helps most when the node at the far end of a long path runs it
+too.
+
+Upgrade: drop-in, no configuration change. Wire: frames on a path of
+three or more digis can be shorter than `PACLEN`; the format is
+unchanged.
 
 ## v2.15.0 — 2026-12-31
 

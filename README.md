@@ -423,6 +423,7 @@ by a space, `=` or `:`. Boolean values: `YES`/`NO`, `ON`/`OFF`, `1`/`0`,
 | `FLEXNETCFALLBACK YES\|NO` | `YES` | Retry a failed NET/ROM `C <call>` over FlexNet |
 | `FLEXNETCBYCOST YES\|NO` | `YES` | `C <call>` for a call in both tables goes the cheaper way |
 | `FLEXNETCHOPCOST n` | `10` | FlexNet cost (100 ms units) one NET/ROM hop counts as (0–6000) |
+| `FLEXNETL2FRAMELEN n` | `272` | Longest whole I-frame (address field with digis + control + PID + info) the node sends; `0` = off (80–330) |
 | `FLEXNETREGISTER YES\|NO` | `NO` | Send a daily report to the public list of linbpq-flexnet nodes |
 | `FLEXNETREGISTERHOST host` | `gw.iw2ohx.net` | Where the report goes |
 | `FLEXNETREGISTERINFO text` | none | A line of text for the list (up to 80 characters) |
@@ -732,6 +733,35 @@ neighbour: `C 3 DEST V NODEB`.
 With `FLEXNETCBYCOST YES` (the default) a call FlexNet reaches more
 cheaply does not go over NET/ROM in the first place, so this fallback
 only applies to calls whose NET/ROM route looked cheaper.
+
+### `FLEXNETL2FRAMELEN n`
+
+Default `272`. The longest whole AX.25 frame — address field with its
+digipeaters, control byte, PID and info field, without the FCS — that
+the node sends as an I-frame. A text (PID F0) frame that would be longer
+is split in two before it is sent; the rest goes out as the next frame,
+so the data and its order are unchanged. NET/ROM and FlexNet frames
+(PID CF, CE) are never split.
+
+Each digipeater adds 7 bytes to the address field, so the longest info
+field is `n - 16 - 7 × digis`:
+
+| Digis | Address field | Longest info at 272 |
+|---|---|---|
+| 0–2 | 14–28 | 256–242 (a `PACLEN 236` frame fits) |
+| 3 | 35 | 235 |
+| 8 | 70 | 200 |
+
+Why 272: it is 14 address bytes + control + PID + 256 info, the longest
+frame without digipeaters. Equipment sized for that corrupts the bytes
+beyond it as soon as a FlexNet path adds digis to a full frame. It was
+observed on a 9600 Bd RF link that every frame over 272 bytes arrived
+with its last byte turned into NUL. `FL` shows the limit and
+`split=` the number of frames split. `0` turns it off; values 1–79 are
+raised to 80.
+
+Only frames the node sends as one end of a connection are affected.
+Frames it digipeats keep the length the sender gave them.
 
 ### `FLEXNETCBYCOST YES|NO` and `FLEXNETCHOPCOST n`
 

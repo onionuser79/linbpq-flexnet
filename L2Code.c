@@ -3521,6 +3521,40 @@ UCHAR * SETUPADDRESSES(struct _LINKTABLE * LINK, PMESSAGE Msg)
 	return ptr2;			// Pointer to CTL
 }
 
+/*
+ * linbpq-flexnet FLEXNETL2FRAMELEN: split a byte-stream (PID F0) I-frame
+ * whose whole AX.25 frame would exceed the cap on this link's digi path.
+ * The tail goes back to the head of TX_Q, so order is kept and it becomes
+ * the next frame. Only PID F0 is split: a NET/ROM (CF) or FlexNet (CE)
+ * frame is one L3 unit and must not be cut. If no buffer is free the
+ * frame goes out whole - an oversized frame is better than lost data.
+ */
+static void L2CapFrameLen(struct _LINKTABLE * LINK, struct DATAMESSAGE * Msg)
+{
+	int Cap = FlexNet_L2InfoCap(LINK);
+	int Len = Msg->LENGTH - (MSGHDDRLEN + 1);
+	struct DATAMESSAGE * Tail;
+
+	if (Cap <= 0 || Len <= Cap || Msg->PID != 0xF0)
+		return;
+
+	Tail = GetBuff();
+
+	if (Tail == NULL)
+		return;
+
+	Tail->PORT = Msg->PORT;
+	Tail->PID = Msg->PID;
+	memcpy(Tail->L2DATA, &Msg->L2DATA[Cap], (size_t)(Len - Cap));
+	Tail->LENGTH = (USHORT)(Len - Cap + MSGHDDRLEN + 1);
+	Msg->LENGTH = (USHORT)(Cap + MSGHDDRLEN + 1);
+
+	Tail->CHAIN = LINK->TX_Q;
+	LINK->TX_Q = Tail;
+
+	FlexNet_NoteL2FrameSplit();
+}
+
 VOID SDETX(struct _LINKTABLE * LINK)
 {
 	// Start sending frsmes if possible
@@ -3592,6 +3626,8 @@ VOID SDETX(struct _LINKTABLE * LINK)
 		Msg = Q_REM(&LINK->TX_Q);
 		Msg->CHAIN = NULL;
 
+		L2CapFrameLen(LINK, Msg);		// linbpq-flexnet FLEXNETL2FRAMELEN
+
 		LINK->LASTFRAMESENT = NOW;
 		LINK->LASTSENTQCOUNT = COUNT_AT_L2(LINK);
 
@@ -3621,6 +3657,13 @@ VOID SDETX(struct _LINKTABLE * LINK)
 
 			if (PACLEN == 0)
 				PACLEN = 256;
+
+			{
+				int Cap = FlexNet_L2InfoCap(LINK);	// FLEXNETL2FRAMELEN
+
+				if (Cap && PACLEN > Cap)
+					PACLEN = Cap;
+			}
 
 			// I think I need to know how many slots are available, so I don't compress too much
 			// Then collect data, compressing after each frame to make sure will fit in available space
